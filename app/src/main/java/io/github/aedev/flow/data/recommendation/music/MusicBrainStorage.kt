@@ -57,6 +57,13 @@ internal class MusicBrainStorage(
     )
 
     @Serializable
+    data class SerializableStart(
+        val trackId: String = "",
+        val artistKey: String = "",
+        val startedAt: Long = 0L,
+    )
+
+    @Serializable
     data class SerializableMusicBrain(
         val schemaVersion: Int = MusicBrainParams.SCHEMA_VERSION,
         val artistAffinity: Map<String, SerializableAffinity> = emptyMap(),
@@ -70,6 +77,8 @@ internal class MusicBrainStorage(
         val seenArtists: List<String> = emptyList(),
         val dislikedArtists: Map<String, Long> = emptyMap(),
         val blockedArtists: List<String> = emptyList(),
+        val blockedTracks: List<String> = emptyList(),
+        val recentStarts: List<SerializableStart> = emptyList(),
         val discoveryAppetite: Double = MusicBrainParams.DISCOVERY_NEUTRAL,
         val totalPlays: Int = 0,
         val lastRotationDecay: Long = 0L,
@@ -149,6 +158,8 @@ private fun MusicBrainStorage.SerializableMusicBrain.hasAnyState(): Boolean =
         trackPlays.isNotEmpty() ||
         seenArtists.isNotEmpty() ||
         blockedArtists.isNotEmpty() ||
+        blockedTracks.isNotEmpty() ||
+        recentStarts.isNotEmpty() ||
         backfilled
 
 internal fun MusicBrain.toSerializable(): MusicBrainStorage.SerializableMusicBrain =
@@ -171,6 +182,8 @@ internal fun MusicBrain.toSerializable(): MusicBrainStorage.SerializableMusicBra
         seenArtists = seenArtists.toList(),
         dislikedArtists = dislikedArtists.toMap(),
         blockedArtists = blockedArtists.toList(),
+        blockedTracks = blockedTracks.toList(),
+        recentStarts = recentStarts.map { MusicBrainStorage.SerializableStart(it.trackId, it.artistKey, it.startedAt) },
         discoveryAppetite = discoveryAppetite,
         totalPlays = totalPlays,
         lastRotationDecay = lastRotationDecay,
@@ -197,6 +210,8 @@ internal fun MusicBrainStorage.SerializableMusicBrain.toMusicBrain(): MusicBrain
     brain.seenArtists.addAll(seenArtists)
     brain.dislikedArtists.putAll(dislikedArtists)
     brain.blockedArtists.addAll(blockedArtists)
+    brain.blockedTracks.addAll(blockedTracks)
+    brain.recentStarts.addAll(recentStarts.map { MusicStart(it.trackId, it.artistKey, it.startedAt) })
     brain.discoveryAppetite = discoveryAppetite
     brain.totalPlays = totalPlays
     brain.lastRotationDecay = lastRotationDecay

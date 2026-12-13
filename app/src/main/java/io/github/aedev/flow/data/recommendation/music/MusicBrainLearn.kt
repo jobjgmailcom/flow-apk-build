@@ -182,6 +182,43 @@ internal object MusicBrainLearn {
         brain.blockedArtists.remove(artistKey)
     }
 
+    /** Permanent song denylist; unlike an artist block it removes nothing from stats. */
+    fun blockTrack(
+        brain: MusicBrain,
+        trackId: String,
+    ) {
+        if (trackId.isEmpty()) return
+        brain.blockedTracks.add(trackId)
+        prune(brain)
+    }
+
+    fun unblockTrack(
+        brain: MusicBrain,
+        trackId: String,
+    ) {
+        brain.blockedTracks.remove(trackId)
+    }
+
+    /**
+     * One song start, whether it came from the radio or a manual queue. The radio
+     * reads these two ways: as a moving per-artist window and as the post-listen
+     * recommendation cooldown, so a song just heard is not recommended straight back.
+     */
+    fun recordStart(
+        brain: MusicBrain,
+        start: MusicStart,
+        nowMs: Long,
+    ) {
+        if (start.trackId.isEmpty()) return
+        brain.recentStarts.add(start)
+        val cutoff = nowMs - MusicBrainParams.RECENT_STARTS_TTL_MS
+        brain.recentStarts.removeAll { it.startedAt < cutoff }
+        if (brain.recentStarts.size > MusicBrainParams.RECENT_STARTS_MAX) {
+            val excess = brain.recentStarts.size - MusicBrainParams.RECENT_STARTS_KEEP
+            repeat(excess) { brain.recentStarts.removeAt(0) }
+        }
+    }
+
     /**
      * A picked artist starts where a liked song would put them, without inventing plays, so stats
      * and the recap stay true. Unpicking forgets an artist only if they were never played.
@@ -371,6 +408,16 @@ internal object MusicBrainLearn {
         if (brain.blockedArtists.size > MusicBrainParams.BLOCKED_MAX) {
             val excess = brain.blockedArtists.size - MusicBrainParams.BLOCKED_MAX
             val iterator = brain.blockedArtists.iterator()
+            repeat(excess) {
+                if (iterator.hasNext()) {
+                    iterator.next()
+                    iterator.remove()
+                }
+            }
+        }
+        if (brain.blockedTracks.size > MusicBrainParams.BLOCKED_TRACKS_MAX) {
+            val excess = brain.blockedTracks.size - MusicBrainParams.BLOCKED_TRACKS_MAX
+            val iterator = brain.blockedTracks.iterator()
             repeat(excess) {
                 if (iterator.hasNext()) {
                     iterator.next()

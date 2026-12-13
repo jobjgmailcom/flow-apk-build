@@ -105,6 +105,8 @@ internal object MusicBrainMapper {
             seenArtists = merged.seenArtists.members().toList(),
             dislikedArtists = merged.dislikedArtists.mapValues { it.value.value },
             blockedArtists = merged.blockedArtists.members().toList(),
+            blockedTracks = local.blockedTracks,
+            recentStarts = local.recentStarts,
             discoveryAppetite = merged.discoveryAppetite?.value ?: local.discoveryAppetite,
             totalPlays = merged.totalPlays.sum().toInt(),
             lastRotationDecay = local.lastRotationDecay,

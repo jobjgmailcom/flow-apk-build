@@ -463,6 +463,18 @@ class MusicPlayerViewModel
 
         fun removeFromQueue(index: Int): EnhancedMusicPlayerManager.RemovedQueueTrack? = EnhancedMusicPlayerManager.removeFromQueue(index)
 
+        /** Swipe-left on a queue row; returns the blocked artist's name for the message. */
+        fun blockArtistFromQueue(index: Int): String? {
+            val track = _uiState.value.queue.getOrNull(index) ?: return null
+            return trackActions.blockArtistFromQueue(track)
+        }
+
+        /** Swipe-right on a queue row; returns the blocked song's title for the message. */
+        fun blockTrackFromQueue(index: Int): String? {
+            val track = _uiState.value.queue.getOrNull(index) ?: return null
+            return trackActions.blockTrackFromQueue(track)
+        }
+
         fun moveQueueTrackToEnd(index: Int) {
             val lastIndex = _uiState.value.queue.size - 1
             if (index in 0 until lastIndex) EnhancedMusicPlayerManager.moveMediaItem(index, lastIndex)
