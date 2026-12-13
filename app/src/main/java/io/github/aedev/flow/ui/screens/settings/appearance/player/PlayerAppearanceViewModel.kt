@@ -123,8 +123,8 @@ class PlayerAppearanceViewModel
         val miniPlayerNextPrev = preferences.miniPlayerShowNextPrevControls.asState(false)
         val miniBarSwipeLeft = preferences.miniBarSwipeLeftAction.asState(MiniBarSwipeAction.CLOSE)
         val miniBarSwipeRight = preferences.miniBarSwipeRightAction.asState(MiniBarSwipeAction.CLOSE)
-        val queueSwipeLeft = preferences.queueSwipeLeftAction.asState(QueueSwipeAction.PLAY_NEXT)
-        val queueSwipeRight = preferences.queueSwipeRightAction.asState(QueueSwipeAction.REMOVE)
+        val queueSwipeLeft = preferences.queueSwipeLeftAction.asState(QueueSwipeAction.BLOCK_ARTIST)
+        val queueSwipeRight = preferences.queueSwipeRightAction.asState(QueueSwipeAction.BLOCK_TRACK)
 
         fun setSliderStyle(value: SliderStyle) = write { preferences.setSliderStyle(value) }
 

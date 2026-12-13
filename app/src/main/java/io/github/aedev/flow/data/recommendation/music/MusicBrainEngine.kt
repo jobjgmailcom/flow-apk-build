@@ -78,9 +78,86 @@ class MusicBrainEngine
          */
         val hiddenArtists: kotlinx.coroutines.flow.StateFlow<Set<String>> = _hiddenArtists
 
+        /**
+         * The automatic queue's filter view, republished under the mutex so a player
+         * callback can decide an append without suspending or racing a mutation.
+         */
+        @Volatile private var autoQueue: MusicBrainAutoQueueState = MusicBrainAutoQueueState()
+
+        val autoQueueSnapshot: MusicBrainAutoQueueState get() = autoQueue
+
+        /** The listener's artist-wait chip, in songs by other artists; 0 disables the wait. */
+        @Volatile private var radioArtistGapSongs = MusicBrainParams.ARTIST_GAP_DEFAULT_SONGS
+
+        /** The listener's heard-window chip, in days; 0 disables the window. */
+        @Volatile private var radioHeardWindowDays = MusicBrainParams.HEARD_WINDOW_DEFAULT_DAYS
+
+        /**
+         * Keeps the automatic queue in step with the radio variety chips. Safe to call
+         * from a preference collector before the brain has loaded; the next state build
+         * picks the values up.
+         */
+        fun setRadioVariety(
+            artistGapSongs: Int,
+            heardWindowDays: Int,
+        ) {
+            val gap =
+                artistGapSongs.takeIf { it in MusicBrainParams.ARTIST_GAP_CHOICES }
+                    ?: MusicBrainParams.ARTIST_GAP_DEFAULT_SONGS
+            val days =
+                heardWindowDays.takeIf { it in MusicBrainParams.HEARD_WINDOW_CHOICES }
+                    ?: MusicBrainParams.HEARD_WINDOW_DEFAULT_DAYS
+            if (gap == radioArtistGapSongs && days == radioHeardWindowDays) return
+            radioArtistGapSongs = gap
+            radioHeardWindowDays = days
+            if (!isInitialized) return
+            saveScope.launch {
+                try {
+                    mutex.withLock { refreshFeedbackStateLocked() }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Radio variety refresh failed: ${e.message}")
+                }
+            }
+        }
+
         /** Must run with the mutex held (or during single-threaded init). */
-        private fun refreshHiddenArtistsLocked() {
-            _hiddenArtists.value = MusicBrainLearn.hiddenArtistKeys(brain, System.currentTimeMillis())
+        private fun refreshFeedbackStateLocked() {
+            val now = System.currentTimeMillis()
+            _hiddenArtists.value = MusicBrainLearn.hiddenArtistKeys(brain, now)
+            autoQueue = buildAutoQueueStateLocked(now)
+        }
+
+        /** Must run with the mutex held. */
+        private fun buildAutoQueueStateLocked(nowMs: Long): MusicBrainAutoQueueState {
+            val lastPlayed = HashMap<String, Long>(brain.trackPlays.size)
+            brain.trackPlays.forEach { (id, plays) -> plays.maxOrNull()?.let { lastPlayed[id] = it } }
+            for (start in brain.recentStarts) {
+                if ((lastPlayed[start.trackId] ?: Long.MIN_VALUE) < start.startedAt) lastPlayed[start.trackId] = start.startedAt
+            }
+            return MusicBrainAutoQueueState(
+                hiddenArtists = _hiddenArtists.value,
+                blockedTracks = brain.blockedTracks.toHashSet(),
+                lastPlayedAt = lastPlayed,
+                cooledTitles = cooledTitlesLocked(lastPlayed, nowMs),
+                heardWindowDays = radioHeardWindowDays,
+                artistGapSongs = radioArtistGapSongs,
+            )
+        }
+
+        /** Must run with the mutex held. */
+        private fun cooledTitlesLocked(
+            lastPlayed: Map<String, Long>,
+            nowMs: Long,
+        ): Set<String> {
+            val windowMs = radioHeardWindowDays * MusicBrainParams.MS_PER_DAY
+            if (windowMs <= 0) return emptySet()
+            val titles = HashSet<String>()
+            lastPlayed.forEach { (id, at) ->
+                if (nowMs - at >= windowMs) return@forEach
+                val title = brain.trackMeta[id]?.title?.let(MusicAutoQueuePolicy::normalizeTitle) ?: return@forEach
+                if (title.isNotEmpty()) titles.add(title)
+            }
+            return titles
         }
 
         /** Previous counted artist + timestamp, for session co-occurrence. Ephemeral, never persisted. */
@@ -101,7 +178,7 @@ class MusicBrainEngine
                         storage.save(brain)
                     }
                     isInitialized = true
-                    refreshHiddenArtistsLocked()
+                    refreshFeedbackStateLocked()
                     Log.i(TAG, "Initialized: plays=${brain.totalPlays} artists=${brain.artistAffinity.size}")
                 }
             }
@@ -463,7 +540,7 @@ class MusicBrainEngine
                 stampDisplayLocked(key, artistName)
                 MusicBrainLearn.applyDislike(brain, key, System.currentTimeMillis())
                 MusicStatsLedgerOps.recordSaidNo(ledger, System.currentTimeMillis(), key, artistName.trim(), blocked = false)
-                refreshHiddenArtistsLocked()
+                refreshFeedbackStateLocked()
             }
             scheduleDebouncedSave()
         }
@@ -478,7 +555,7 @@ class MusicBrainEngine
                 stampDisplayLocked(key, artistName)
                 MusicBrainLearn.blockArtist(brain, key)
                 MusicStatsLedgerOps.recordSaidNo(ledger, System.currentTimeMillis(), key, artistName.trim(), blocked = true)
-                refreshHiddenArtistsLocked()
+                refreshFeedbackStateLocked()
             }
             scheduleDebouncedSave()
         }
@@ -504,7 +581,7 @@ class MusicBrainEngine
             ensureInitialized()
             mutex.withLock {
                 MusicBrainLearn.setFavouriteArtist(brain, musicArtistKey(artistId, artistName), artistName.trim(), favourite)
-                refreshHiddenArtistsLocked()
+                refreshFeedbackStateLocked()
             }
             scheduleDebouncedSave()
         }
@@ -513,7 +590,7 @@ class MusicBrainEngine
             ensureInitialized()
             mutex.withLock {
                 MusicBrainLearn.unblockArtist(brain, artistKey.trim())
-                refreshHiddenArtistsLocked()
+                refreshFeedbackStateLocked()
             }
             scheduleDebouncedSave()
         }
@@ -540,6 +617,111 @@ class MusicBrainEngine
             }
         }
 
+        /** Blocked songs as (videoId, display label) for the hidden-content screen. */
+        suspend fun getBlockedTracksWithNames(): List<Pair<String, String>> {
+            ensureInitialized()
+            return mutex.withLock {
+                brain.blockedTracks
+                    .map { id ->
+                        val meta = brain.trackMeta[id]
+                        val label =
+                            when {
+                                meta == null -> id
+                                meta.artist.isBlank() -> meta.title.ifBlank { id }
+                                else -> "${meta.title.ifBlank { id }} — ${meta.artist}"
+                            }
+                        id to label
+                    }.sortedBy { it.second.lowercase() }
+            }
+        }
+
+        /**
+         * A song the listener blocked permanently. The display metadata is remembered
+         * first so the hidden-content screen can name it even when it was never played.
+         */
+        suspend fun blockTrack(track: MusicTrack) {
+            if (track.videoId.isBlank() || LocalMediaIds.isLocal(track.videoId)) return
+            ensureInitialized()
+            mutex.withLock {
+                rememberTrackMetaLocked(track)
+                MusicBrainLearn.blockTrack(brain, track.videoId)
+                refreshFeedbackStateLocked()
+            }
+            scheduleDebouncedSave()
+        }
+
+        suspend fun unblockTrack(trackId: String) {
+            ensureInitialized()
+            mutex.withLock {
+                MusicBrainLearn.unblockTrack(brain, trackId.trim())
+                refreshFeedbackStateLocked()
+            }
+            scheduleDebouncedSave()
+        }
+
+        private fun rememberTrackMetaLocked(track: MusicTrack) {
+            if (track.videoId.isBlank() || track.title.isBlank()) return
+            if (brain.trackMeta.containsKey(track.videoId)) return
+            val primary = track.artists.firstOrNull()
+            brain.trackMeta[track.videoId] =
+                MusicTrackMeta(
+                    title = track.title,
+                    artist = (primary?.name ?: track.artist).trim(),
+                    artistKey = track.primaryArtistKey(),
+                    thumbnail = track.thumbnailUrl,
+                )
+        }
+
+        /**
+         * One song start. Recorded for every non-local, non-video-list play, so the
+         * radio's artist window counts manual listening too, not just its own picks.
+         */
+        suspend fun recordSongStart(track: MusicTrack) {
+            if (track.videoId.isBlank() || LocalMediaIds.isLocal(track.videoId)) return
+            ensureInitialized()
+            val now = System.currentTimeMillis()
+            mutex.withLock {
+                rememberTrackMetaLocked(track)
+                MusicBrainLearn.recordStart(brain, MusicStart(track.videoId, track.primaryArtistKey(), now), now)
+                refreshFeedbackStateLocked()
+            }
+            scheduleDebouncedSave()
+        }
+
+        /** Fire-and-forget start, safe from a service callback whose scope may be torn down. */
+        fun recordSongStartAsync(track: MusicTrack) {
+            if (track.videoId.isBlank() || LocalMediaIds.isLocal(track.videoId)) return
+            saveScope.launch {
+                try {
+                    recordSongStart(track)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Song start failed: ${e.message}")
+                }
+            }
+        }
+
+        /**
+         * The automatic queue's gate: drops blocked songs and artists, songs heard inside
+         * the heard window, titles the queue already holds (manual songs included) and the
+         * excess of an artist the song wait has no room for. Never touches [queue] itself.
+         */
+        suspend fun approveAutoRecommendations(
+            candidates: List<MusicTrack>,
+            queue: List<MusicTrack>,
+        ): List<MusicTrack> {
+            if (candidates.isEmpty()) return candidates
+            ensureInitialized()
+            return mutex.withLock {
+                val now = System.currentTimeMillis()
+                MusicAutoQueuePolicy.approve(
+                    candidates = candidates,
+                    queue = queue,
+                    state = buildAutoQueueStateLocked(now),
+                    nowMs = now,
+                )
+            }
+        }
+
         suspend fun exportBrainToStream(out: OutputStream) {
             ensureInitialized()
             mutex.withLock { storage.save(brain) }
@@ -551,7 +733,7 @@ class MusicBrainEngine
                 brain = storage.importFromStream(input)
                 lastCounted = null
                 isInitialized = true
-                refreshHiddenArtistsLocked()
+                refreshFeedbackStateLocked()
             }
         }
 
@@ -561,7 +743,7 @@ class MusicBrainEngine
                 // Leave backfilled=false so the warm start can run again, matching desktop reset.
                 lastCounted = null
                 isInitialized = true
-                refreshHiddenArtistsLocked()
+                refreshFeedbackStateLocked()
                 storage.save(brain)
             }
         }

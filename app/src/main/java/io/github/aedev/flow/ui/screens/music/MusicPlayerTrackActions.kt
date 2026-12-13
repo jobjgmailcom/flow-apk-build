@@ -102,6 +102,54 @@ internal class MusicPlayerTrackActions(
         }
     }
 
+    /**
+     * Swipe-left on a queue row: blocks the row's artist for good and clears every
+     * queued and suggested song of theirs. Returns the display name for the message.
+     */
+    fun blockArtistFromQueue(track: MusicTrack): String {
+        val primary = track.artists.firstOrNull()
+        val artistId = primary?.id ?: track.channelId.takeIf { it.isNotBlank() }
+        val artistName = (primary?.name ?: track.artist).trim()
+        val matches = { candidate: MusicTrack -> candidate.matchesArtist(artistId, artistName) }
+        scope.launch(PerformanceDispatcher.diskIO) {
+            musicBrain.blockArtist(artistId, artistName)
+            withContext(kotlinx.coroutines.Dispatchers.Main) {
+                EnhancedMusicPlayerManager.removeAutomixItemsWhere(matches)
+                EnhancedMusicPlayerManager.removeTracksWhere(matches)
+            }
+        }
+        return artistName
+    }
+
+    /**
+     * Swipe-right on a queue row: blocks the song for good and clears it from the
+     * queue and the station. Returns the title for the message.
+     */
+    fun blockTrackFromQueue(track: MusicTrack): String {
+        val matches = { candidate: MusicTrack -> candidate.videoId == track.videoId }
+        scope.launch(PerformanceDispatcher.diskIO) {
+            musicBrain.blockTrack(track)
+            withContext(kotlinx.coroutines.Dispatchers.Main) {
+                EnhancedMusicPlayerManager.removeAutomixItemsWhere(matches)
+                EnhancedMusicPlayerManager.removeTracksWhere(matches)
+            }
+        }
+        return track.title
+    }
+
+    private fun MusicTrack.matchesArtist(
+        artistId: String?,
+        artistName: String,
+    ): Boolean {
+        if (artistId.isNullOrBlank() && artistName.isBlank()) return false
+        if (!artistId.isNullOrBlank() && channelId == artistId) return true
+        for (credited in artists) {
+            if (!artistId.isNullOrBlank() && credited.id == artistId) return true
+            if (credited.name.trim().equals(artistName, ignoreCase = true)) return true
+        }
+        return artist.trim().equals(artistName, ignoreCase = true)
+    }
+
     fun playNext(track: MusicTrack) {
         EnhancedMusicPlayerManager.playNext(track)
         EnhancedMusicPlayerManager.removeAutomixItem(track.videoId)

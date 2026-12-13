@@ -29,6 +29,12 @@ internal fun rememberPlayerQueueActions(
             onRemoveFromQueue = { index ->
                 viewModel.removeFromQueue(index)?.let { quickActions.announce(removedFromQueue, QuickActionUndo.MusicQueueRemoval(it)) }
             },
+            onBlockArtistFromQueue = { index ->
+                viewModel.blockArtistFromQueue(index)?.let { name -> quickActions.announce(R.string.feedback_artist_blocked, name) }
+            },
+            onBlockTrackFromQueue = { index ->
+                viewModel.blockTrackFromQueue(index)?.let { title -> quickActions.announce(R.string.feedback_track_blocked, title) }
+            },
             onRadioTrackClick = { viewModel.playRadioTrack(it) },
             onPlayNextRadio = { viewModel.playNextFromRadio(it) },
             onAddRadioToQueue = { viewModel.addRadioTrackToQueue(it) },

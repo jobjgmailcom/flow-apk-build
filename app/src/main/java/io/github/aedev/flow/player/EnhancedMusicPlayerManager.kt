@@ -848,6 +848,15 @@ object EnhancedMusicPlayerManager {
         }
     }
 
+    /** Drops every pool song matching [predicate] — a block clears its artist's suggestions at once. */
+    fun removeAutomixItemsWhere(predicate: (MusicTrack) -> Boolean) {
+        val updated = _automixItems.value.filterNot(predicate)
+        if (updated.size != _automixItems.value.size) {
+            _automixItems.value = updated
+            triggerQueueSave()
+        }
+    }
+
     /** Saves an edited queue, and hands it to the device the user drives from here, if any. */
     private fun queueEdited() {
         triggerQueueSave()
@@ -1558,6 +1567,19 @@ object EnhancedMusicPlayerManager {
         queueEdited()
         _queueRanShort.tryEmit(Unit)
         return RemovedQueueTrack(removal.removedItem, index, removal.queue.items.map { it.videoId })
+    }
+
+    /**
+     * Removes every queued song matching [predicate], used when a block clears a whole
+     * artist's rows. Descends so each index stays valid; the playing song is left alone.
+     */
+    fun removeTracksWhere(predicate: (MusicTrack) -> Boolean): Int {
+        var removed = 0
+        for (index in _queue.value.indices.reversed()) {
+            val track = _queue.value.getOrNull(index) ?: continue
+            if (predicate(track) && removeFromQueue(index) != null) removed++
+        }
+        return removed
     }
 
     /**

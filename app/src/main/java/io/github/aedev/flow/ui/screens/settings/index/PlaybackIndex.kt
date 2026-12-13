@@ -385,6 +385,22 @@ internal object PlaybackIndex {
             section = R.string.settings_section_music,
             destination = page,
         )
+    val radioArtistGap =
+        SettingEntry(
+            key = "playback.radio_artist_gap",
+            title = R.string.settings_radio_artist_gap,
+            summary = R.string.settings_radio_artist_gap_subtitle,
+            section = R.string.settings_section_radio_variety,
+            destination = page,
+        )
+    val radioHeardWindow =
+        SettingEntry(
+            key = "playback.radio_heard_window",
+            title = R.string.settings_radio_heard_window,
+            summary = R.string.settings_radio_heard_window_subtitle,
+            section = R.string.settings_section_radio_variety,
+            destination = page,
+        )
     val pauseMusicWhenMuted =
         SettingEntry(
             key = "playback.pause_music_when_muted",
@@ -518,6 +534,8 @@ internal object PlaybackIndex {
             listOf(
                 endlessRadio,
                 similarMix,
+                radioArtistGap,
+                radioHeardWindow,
                 pauseMusicWhenMuted,
                 musicNormalizeVolume,
             ) +
