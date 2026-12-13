@@ -74,6 +74,8 @@ internal class QueueActions(
     val onPlayNextFromQueue: (Int) -> Unit,
     val onSendQueueTrackToEnd: (Int) -> Unit,
     val onRemoveFromQueue: (Int) -> Unit,
+    val onBlockArtistFromQueue: (Int) -> Unit,
+    val onBlockTrackFromQueue: (Int) -> Unit,
     val onRadioTrackClick: (MusicTrack) -> Unit,
     val onPlayNextRadio: (MusicTrack) -> Unit,
     val onAddRadioToQueue: (MusicTrack) -> Unit,
@@ -165,6 +167,8 @@ internal fun QueueList(
             QueueRowSwipe.PLAY_NEXT -> actions.onPlayNextFromQueue(index)
             QueueRowSwipe.MOVE_TO_END, QueueRowSwipe.ADD_TO_QUEUE -> actions.onSendQueueTrackToEnd(index)
             QueueRowSwipe.REMOVE -> actions.onRemoveFromQueue(index)
+            QueueRowSwipe.BLOCK_ARTIST -> actions.onBlockArtistFromQueue(index)
+            QueueRowSwipe.BLOCK_TRACK -> actions.onBlockTrackFromQueue(index)
         }
     }
 
@@ -209,6 +213,8 @@ internal fun QueueList(
     val playNextLabel = stringResource(R.string.play_next)
     val moveToEndLabel = stringResource(R.string.queue_move_to_end)
     val removeLabel = stringResource(R.string.remove_from_queue)
+    val blockArtistLabel = stringResource(R.string.queue_block_artist)
+    val blockTrackLabel = stringResource(R.string.queue_block_track)
 
     Box(modifier = modifier.fillMaxWidth()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -276,6 +282,8 @@ internal fun QueueList(
                                                     playNextLabel to QueueRowSwipe.PLAY_NEXT,
                                                     moveToEndLabel to QueueRowSwipe.MOVE_TO_END,
                                                     removeLabel to QueueRowSwipe.REMOVE,
+                                                    blockArtistLabel to QueueRowSwipe.BLOCK_ARTIST,
+                                                    blockTrackLabel to QueueRowSwipe.BLOCK_TRACK,
                                                 ).map { (label, swipe) ->
                                                     CustomAccessibilityAction(label) {
                                                         onQueueSwipe(swipe, index)

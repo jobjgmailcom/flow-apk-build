@@ -36,6 +36,33 @@ data class MusicTrackMeta(
     val thumbnail: String,
 )
 
+/** One song start: what began playing and when. Feeds the heard window that holds it out of the radio. */
+data class MusicStart(
+    val trackId: String,
+    val artistKey: String,
+    val startedAt: Long,
+)
+
+/**
+ * Read-only projection of the feedback and listening state the automatic recommender
+ * filters on, republished under the engine mutex so a queue transition can check it
+ * without suspending.
+ */
+data class MusicBrainAutoQueueState(
+    /** Blocked plus dislike-cooldown artists, in every key form a track can match. */
+    val hiddenArtists: Set<String> = emptySet(),
+    /** Permanently blocked songs, by videoId. */
+    val blockedTracks: Set<String> = emptySet(),
+    /** Last listen or start per song, for the heard window. */
+    val lastPlayedAt: Map<String, Long> = emptyMap(),
+    /** Normalized titles of songs heard inside the window, so another upload is not suggested back either. */
+    val cooledTitles: Set<String> = emptySet(),
+    /** Days a heard song stays out of the automatic queue; 0 disables the window. */
+    val heardWindowDays: Int = MusicBrainParams.HEARD_WINDOW_DEFAULT_DAYS,
+    /** Songs of other artists required between two songs of one artist; 0 disables the wait. */
+    val artistGapSongs: Int = MusicBrainParams.ARTIST_GAP_DEFAULT_SONGS,
+)
+
 /** Hour-of-day × weekday/weekend bucket. Wire names must match the desktop sync format exactly. */
 enum class MusicTimeBucket(
     val wireName: String,
@@ -124,6 +151,15 @@ class MusicBrain {
     /** Permanent denylist. Affinity/history is preserved so an unblock warms back up naturally. */
     val blockedArtists: MutableSet<String> = HashSet()
 
+    /** Permanent song denylist by videoId. Meta is kept so a hidden song can still be listed by name. */
+    val blockedTracks: MutableSet<String> = HashSet()
+
+    /**
+     * Song starts of the last fifteen days, oldest first. The radio reads them as the
+     * heard window, so a song just played is not recommended straight back.
+     */
+    val recentStarts: MutableList<MusicStart> = ArrayList()
+
     var discoveryAppetite: Double = MusicBrainParams.DISCOVERY_NEUTRAL
     var totalPlays: Int = 0
     var lastRotationDecay: Long = 0L
@@ -205,6 +241,25 @@ object MusicBrainParams {
     const val SEEN_ARTISTS_KEEP = 2500
     const val DISLIKED_MAX = 200
     const val BLOCKED_MAX = 1000
+    const val BLOCKED_TRACKS_MAX = 2000
+
+    // Automatic queueing
+
+    const val MS_PER_DAY = 24L * 60 * 60 * 1000
+
+    /** The heard-window chips, in days; 0 disables the window. */
+    val HEARD_WINDOW_CHOICES = listOf(0, 1, 3, 7, 14)
+    const val HEARD_WINDOW_DEFAULT_DAYS = 14
+
+    /** The artist-wait chips, in songs by other artists; 0 disables the wait. */
+    val ARTIST_GAP_CHOICES = listOf(0, 3, 5, 10, 15)
+    const val ARTIST_GAP_DEFAULT_SONGS = 3
+
+    const val RECENT_STARTS_MAX = 2000
+    const val RECENT_STARTS_KEEP = 1500
+
+    /** Starts older than the widest chip are dropped rather than kept forever. */
+    const val RECENT_STARTS_TTL_MS = 15 * MS_PER_DAY
 
     // Ranking
     const val ACT_DECAY = 0.5

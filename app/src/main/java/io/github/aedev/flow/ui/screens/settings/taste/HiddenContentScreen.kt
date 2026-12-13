@@ -27,7 +27,7 @@ import io.github.aedev.flow.ui.components.settings.SettingsListScope
 import io.github.aedev.flow.ui.components.settings.SettingsPage
 import io.github.aedev.flow.ui.components.shared.FlowEmptyState
 
-/** Every topic, channel and artist blocked in either engine, each one tap from coming back. */
+/** Every topic, channel, artist and song blocked in either engine, each one tap from coming back. */
 @Composable
 internal fun HiddenContentScreen(
     onBack: (() -> Unit)?,
@@ -57,6 +57,7 @@ internal fun HiddenContentScreen(
         )
         hiddenChannels(hidden.channels, hidden.resolvingNames, viewModel::unblockChannel)
         hiddenGroup("hidden.artists", R.string.taste_hidden_artists, hidden.artists, viewModel::unblockArtist)
+        hiddenGroup("hidden.songs", R.string.taste_hidden_songs, hidden.songs, viewModel::unblockTrack)
         hiddenGroup(
             key = "hidden.ai_allowed",
             header = R.string.ai_list_allowed_header,

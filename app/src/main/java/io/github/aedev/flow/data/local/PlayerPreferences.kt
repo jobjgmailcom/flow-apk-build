@@ -117,6 +117,8 @@ class PlayerPreferences(
         val OPEN_VIDEOS_FULLSCREEN = booleanPreferencesKey("open_videos_fullscreen")
         val MUSIC_ENDLESS_RADIO_ENABLED = booleanPreferencesKey("music_endless_radio_enabled")
         val MUSIC_RADIO_SIMILAR_MIX = booleanPreferencesKey("music_radio_similar_mix")
+        val MUSIC_RADIO_ARTIST_GAP_SONGS = intPreferencesKey("music_radio_artist_gap_songs")
+        val MUSIC_RADIO_HEARD_WINDOW_DAYS = intPreferencesKey("music_radio_heard_window_days")
         val AUTOPLAY_COUNTDOWN_SECONDS = intPreferencesKey("autoplay_countdown_seconds")
         val VIDEO_LOOP_ENABLED = booleanPreferencesKey("video_loop_enabled")
         val VIDEO_AMBIENT_MODE_ENABLED = booleanPreferencesKey("video_ambient_mode_enabled")
@@ -2788,6 +2790,30 @@ class PlayerPreferences(
     suspend fun setMusicRadioSimilarMix(enabled: Boolean) {
         context.playerPreferencesDataStore.edit { preferences ->
             preferences[Keys.MUSIC_RADIO_SIMILAR_MIX] = enabled
+        }
+    }
+
+    /** Songs by other artists it takes before an artist may come back; 0 turns the wait off. */
+    val musicRadioArtistGapSongs: Flow<Int> =
+        context.playerPreferencesDataStore.data
+            .map { preferences -> preferences[Keys.MUSIC_RADIO_ARTIST_GAP_SONGS] ?: 3 }
+            .distinctUntilChanged()
+
+    suspend fun setMusicRadioArtistGapSongs(songs: Int) {
+        context.playerPreferencesDataStore.edit { preferences ->
+            preferences[Keys.MUSIC_RADIO_ARTIST_GAP_SONGS] = songs
+        }
+    }
+
+    /** Days a song heard lately stays out of the radio; 0 turns the window off. */
+    val musicRadioHeardWindowDays: Flow<Int> =
+        context.playerPreferencesDataStore.data
+            .map { preferences -> preferences[Keys.MUSIC_RADIO_HEARD_WINDOW_DAYS] ?: 14 }
+            .distinctUntilChanged()
+
+    suspend fun setMusicRadioHeardWindowDays(days: Int) {
+        context.playerPreferencesDataStore.edit { preferences ->
+            preferences[Keys.MUSIC_RADIO_HEARD_WINDOW_DAYS] = days
         }
     }
 
@@ -6260,7 +6286,9 @@ class PlayerPreferences(
     /** What swiping a song in the music queue to the left does. */
     val queueSwipeLeftAction: Flow<QueueSwipeAction> =
         context.devicePreferencesDataStore.data
-            .map { preferences -> QueueSwipeAction.fromString(preferences[DeviceKeys.QUEUE_SWIPE_LEFT_ACTION], QueueSwipeAction.PLAY_NEXT) }
+            .map { preferences ->
+                QueueSwipeAction.fromString(preferences[DeviceKeys.QUEUE_SWIPE_LEFT_ACTION], QueueSwipeAction.BLOCK_ARTIST)
+            }
 
     suspend fun setQueueSwipeLeftAction(action: QueueSwipeAction) {
         context.devicePreferencesDataStore.edit { preferences ->
@@ -6271,7 +6299,9 @@ class PlayerPreferences(
     /** What swiping a song in the music queue to the right does. */
     val queueSwipeRightAction: Flow<QueueSwipeAction> =
         context.devicePreferencesDataStore.data
-            .map { preferences -> QueueSwipeAction.fromString(preferences[DeviceKeys.QUEUE_SWIPE_RIGHT_ACTION], QueueSwipeAction.REMOVE) }
+            .map { preferences ->
+                QueueSwipeAction.fromString(preferences[DeviceKeys.QUEUE_SWIPE_RIGHT_ACTION], QueueSwipeAction.BLOCK_TRACK)
+            }
 
     suspend fun setQueueSwipeRightAction(action: QueueSwipeAction) {
         context.devicePreferencesDataStore.edit { preferences ->
@@ -7077,6 +7107,8 @@ enum class MiniBarSwipeAction {
 
 /** A swipe on a song in the music queue. */
 enum class QueueSwipeAction {
+    BLOCK_ARTIST,
+    BLOCK_TRACK,
     PLAY_NEXT,
     MOVE_TO_END,
     REMOVE,

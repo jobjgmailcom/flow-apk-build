@@ -158,6 +158,8 @@ class PlaybackSettingsViewModel
 
         val endlessRadio = preferences.musicEndlessRadioEnabled.asState(true)
         val similarMix = preferences.musicRadioSimilarMix.asState(true)
+        val radioArtistGap = preferences.musicRadioArtistGapSongs.asState(3)
+        val radioHeardWindow = preferences.musicRadioHeardWindowDays.asState(14)
         val musicVideoSwitch = preferences.musicVideoSwitch.asState(false)
         val pauseMusicWhenMuted = preferences.pauseMusicWhenMuted.asState(false)
         val musicNormalizeVolume = preferences.musicLoudnessNormalizationEnabled.asState(true)
@@ -392,6 +394,10 @@ class PlaybackSettingsViewModel
         fun setEndlessRadio(value: Boolean) = write { preferences.setMusicEndlessRadioEnabled(value) }
 
         fun setSimilarMix(value: Boolean) = write { preferences.setMusicRadioSimilarMix(value) }
+
+        fun setRadioArtistGap(value: Int) = write { preferences.setMusicRadioArtistGapSongs(value) }
+
+        fun setRadioHeardWindow(value: Int) = write { preferences.setMusicRadioHeardWindowDays(value) }
 
         fun setMusicVideoSwitch(value: Boolean) = write { preferences.setMusicVideoSwitch(value) }
 

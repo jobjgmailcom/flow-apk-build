@@ -11,6 +11,7 @@ import io.github.aedev.flow.R
 import io.github.aedev.flow.data.local.PlayerRelatedCardStyle
 import io.github.aedev.flow.data.local.SeekIndicatorStyle
 import io.github.aedev.flow.data.local.SpeedSwipeSide
+import io.github.aedev.flow.data.recommendation.music.MusicBrainParams
 import io.github.aedev.flow.service.SessionLyricDelay
 import io.github.aedev.flow.ui.components.equalizer.equalizerSummary
 import io.github.aedev.flow.ui.components.settings.SettingsDestination
@@ -319,6 +320,20 @@ internal fun SettingsListScope.playbackSections(
                 providers.size,
             )
         }
+    }
+    group(key = "playback.music.radio_variety", header = R.string.settings_section_radio_variety) {
+        toggleGroup(
+            PlaybackIndex.radioArtistGap,
+            MusicBrainParams.ARTIST_GAP_CHOICES.map { songs -> FlowToggleOption(songs, songs.toString()) },
+            viewModel.radioArtistGap,
+            viewModel::setRadioArtistGap,
+        )
+        toggleGroup(
+            PlaybackIndex.radioHeardWindow,
+            MusicBrainParams.HEARD_WINDOW_CHOICES.map { days -> FlowToggleOption(days, days.toString()) },
+            viewModel.radioHeardWindow,
+            viewModel::setRadioHeardWindow,
+        )
     }
     group(key = "playback.advanced", header = R.string.settings_section_advanced) {
         nav(DestinationIndex.entry(SettingsDestination.BUFFER), onClick = { onNavigate(SettingsTarget(SettingsDestination.BUFFER)) })

@@ -59,6 +59,7 @@ import io.github.aedev.flow.data.music.similarity.SimilarRadioSongs
 import io.github.aedev.flow.data.newmusic.InnertubeMusicService
 import io.github.aedev.flow.data.profile.ActiveProfile
 import io.github.aedev.flow.data.profile.ProfileSwitchGate
+import io.github.aedev.flow.data.recommendation.music.MusicAutoQueuePolicy
 import io.github.aedev.flow.data.recommendation.music.MusicBrainEngine
 import io.github.aedev.flow.data.scrobble.ScrobbleRules
 import io.github.aedev.flow.extensions.setOffloadEnabled
@@ -396,6 +397,13 @@ class Media3MusicService : MediaLibraryService() {
         }
         lifecycleScope.launch { prefs.musicRadioSimilarMix.collect { radioSimilarMixEnabled = it } }
         lifecycleScope.launch { queueNamer.run() }
+        lifecycleScope.launch {
+            combine(
+                prefs.musicRadioArtistGapSongs,
+                prefs.musicRadioHeardWindowDays,
+            ) { gap, days -> gap to days }
+                .collect { (gap, days) -> musicBrain.setRadioVariety(gap, days) }
+        }
         lifecycleScope.launch {
             io.github.aedev.flow.player.EnhancedMusicPlayerManager.queueTrimmed.collect {
                 if (::player.isInitialized) maybeExtendRadio()
@@ -1005,6 +1013,9 @@ class Media3MusicService : MediaLibraryService() {
                 .playContextGenre
         learnFromVideoList =
             ::player.isInitialized && player.currentMediaItem?.takeIf { it.mediaId == mediaId }?.isVideoListItem == true
+        // Every music start feeds the heard window, including manual queue taps and
+        // skips. A video from a video list is not a song start.
+        if (!learnFromVideoList) learnTrack?.let { musicBrain.recordSongStartAsync(it) }
         learnDurationMs = 0L
         learnPlayedMs = 0L
         learnStartedAtMs = System.currentTimeMillis()
@@ -1813,17 +1824,21 @@ class Media3MusicService : MediaLibraryService() {
                     usedRadioAnchors = setOf(seedId)
 
                     // Ordered once, here: the pool IS the up-next list the user reads, so the
-                    // queue must be able to take it from the head without re-sequencing.
+                    // queue must be able to take it from the head without re-sequencing. The
+                    // gate runs last, so the artist wait holds in the order that actually plays.
+                    val manager = io.github.aedev.flow.player.EnhancedMusicPlayerManager
                     val ranked =
-                        musicBrain.sequenceRadioBatch(
-                            musicBrain.rankTracks(mapped, "radio"),
-                            io.github.aedev.flow.player.EnhancedMusicPlayerManager.currentTrack.value,
-                            MusicRadioPlanner.MAX_POOL_SIZE,
+                        musicBrain.approveAutoRecommendations(
+                            musicBrain.sequenceRadioBatch(
+                                musicBrain.rankTracks(mapped, "radio"),
+                                manager.currentTrack.value,
+                                MusicRadioPlanner.MAX_POOL_SIZE,
+                            ),
+                            manager.queue.value,
                         )
                     Log.d(TAG, "Radio seeded from $seedId: ${ranked.size} tracks, continuation=${radioContinuation != null}")
                     if (ranked.isNotEmpty()) {
-                        io.github.aedev.flow.player.EnhancedMusicPlayerManager
-                            .updateAutomixItems(ranked)
+                        manager.updateAutomixItems(ranked)
                         // The queue may already be short (or ended) by the time the
                         // seed arrives — move pool tracks into it right away.
                         withContext(Dispatchers.Main) { maybeExtendRadio() }
@@ -1865,8 +1880,20 @@ class Media3MusicService : MediaLibraryService() {
         val remaining = player.mediaItemCount - player.currentMediaItemIndex - 1
         if (!ended && remaining > RADIO_MIN_UPCOMING) return
 
-        val queueIds = manager.queue.value.mapTo(HashSet()) { videoSwitch.listenId(it.videoId) }
-        val batch = MusicRadioPlanner.nextBatch(manager.automixItems.value, queueIds, RADIO_APPEND_BATCH)
+        val queue = manager.queue.value
+        val queueIds = queue.mapTo(HashSet()) { videoSwitch.listenId(it.videoId) }
+        val pool = manager.automixItems.value
+        val approvedPool =
+            MusicAutoQueuePolicy.approve(
+                candidates = pool,
+                queue = queue,
+                state = musicBrain.autoQueueSnapshot,
+                nowMs = System.currentTimeMillis(),
+            )
+        // Drop the surplus from the reserve itself, not just from this append, so a song
+        // the artist wait holds back is gone instead of lingering at the head of the pool.
+        dropSurplusFromPool(approvedPool)
+        val batch = MusicRadioPlanner.nextBatch(approvedPool, queueIds, RADIO_APPEND_BATCH)
         if (ended && batch.isNotEmpty() && !radioResumeWhenAppended) {
             radioResumeWhenAppended = true
             radioEndedItemCount = player.mediaItemCount
@@ -1883,8 +1910,33 @@ class Media3MusicService : MediaLibraryService() {
         }
         // A dead-ended queue with nothing appendable needs a fetch regardless of
         // pool size — the pool may be all duplicates of what already played.
-        val appendable = MusicRadioPlanner.appendableCount(manager.automixItems.value, queueIds)
+        val appendable = MusicRadioPlanner.appendableCount(approvedPool, queueIds)
         if (appendable < RADIO_POOL_LOW_WATER || (ended && batch.isEmpty())) extendRadioPool()
+    }
+
+    /**
+     * Takes the surplus the artist wait holds back out of the reserve, keeping the order
+     * and the pool's own floor. Nothing in the real queue is touched.
+     */
+    private fun dropSurplusFromPool(approved: List<MusicTrack>) {
+        val manager = io.github.aedev.flow.player.EnhancedMusicPlayerManager
+        val pool = manager.automixItems.value
+        if (approved.size == pool.size) return
+        val kept = approved.mapTo(HashSet()) { it.videoId }
+        manager.removeAutomixItemsWhere { it.videoId !in kept }
+    }
+
+    /** Applies the same gate to the whole reserve, so a refill also clears older surplus. */
+    private fun trimRadioPool() {
+        val manager = io.github.aedev.flow.player.EnhancedMusicPlayerManager
+        dropSurplusFromPool(
+            MusicAutoQueuePolicy.approve(
+                candidates = manager.automixItems.value,
+                queue = manager.queue.value,
+                state = musicBrain.autoQueueSnapshot,
+                nowMs = System.currentTimeMillis(),
+            ),
+        )
     }
 
     /** Fetch the next radio page and APPEND it to the pool — never replaces. */
@@ -1947,14 +1999,17 @@ class Media3MusicService : MediaLibraryService() {
             val tail = manager.automixItems.value.lastOrNull() ?: manager.queue.value.lastOrNull()
             val knownIds = (manager.queue.value + manager.automixItems.value).mapTo(HashSet()) { it.videoId }
             val ranked =
-                MusicRadioPlanner.blendSimilar(
-                    musicBrain.sequenceRadioBatch(
-                        musicBrain.rankTracks(mapped, "radio"),
-                        tail,
-                        MusicRadioPlanner.MAX_POOL_SIZE,
+                musicBrain.approveAutoRecommendations(
+                    MusicRadioPlanner.blendSimilar(
+                        musicBrain.sequenceRadioBatch(
+                            musicBrain.rankTracks(mapped, "radio"),
+                            tail,
+                            MusicRadioPlanner.MAX_POOL_SIZE,
+                        ),
+                        similar.await(),
+                        knownIds,
                     ),
-                    similar.await(),
-                    knownIds,
+                    manager.queue.value + manager.automixItems.value,
                 )
             Log.d(TAG, "Radio pool topped up with ${ranked.size} tracks, continuation=${radioContinuation != null}")
             if (ranked.isNotEmpty()) {
@@ -1963,7 +2018,10 @@ class Media3MusicService : MediaLibraryService() {
                 // now — no further transition will ever call maybeExtendRadio.
                 // Re-entry is safe: this job is still active, so a nested
                 // extendRadioPool() is a no-op.
-                withContext(Dispatchers.Main) { maybeExtendRadio() }
+                withContext(Dispatchers.Main) {
+                    trimRadioPool()
+                    maybeExtendRadio()
+                }
             }
         }
 
