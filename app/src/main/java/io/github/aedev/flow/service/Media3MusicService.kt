@@ -59,6 +59,7 @@ import io.github.aedev.flow.data.music.similarity.SimilarRadioSongs
 import io.github.aedev.flow.data.newmusic.InnertubeMusicService
 import io.github.aedev.flow.data.profile.ActiveProfile
 import io.github.aedev.flow.data.profile.ProfileSwitchGate
+import io.github.aedev.flow.data.recommendation.music.MusicAutoQueuePolicy
 import io.github.aedev.flow.data.recommendation.music.MusicBrainEngine
 import io.github.aedev.flow.data.scrobble.ScrobbleRules
 import io.github.aedev.flow.extensions.setOffloadEnabled
@@ -974,6 +975,9 @@ class Media3MusicService : MediaLibraryService() {
                 .playContextGenre
         learnFromVideoList =
             ::player.isInitialized && player.currentMediaItem?.takeIf { it.mediaId == mediaId }?.isVideoListItem == true
+        // Every music start counts for the radio's artist window, including manual
+        // queue taps and skips. A video from a video list is not a song start.
+        if (!learnFromVideoList) learnTrack?.let { musicBrain.recordSongStartAsync(it) }
         learnDurationMs = 0L
         learnPlayedMs = 0L
         learnStartedAtMs = System.currentTimeMillis()
@@ -1780,16 +1784,21 @@ class Media3MusicService : MediaLibraryService() {
 
                     // Ordered once, here: the pool IS the up-next list the user reads, so the
                     // queue must be able to take it from the head without re-sequencing.
+                    val manager = io.github.aedev.flow.player.EnhancedMusicPlayerManager
+                    val approved =
+                        musicBrain.approveAutoRecommendations(
+                            musicBrain.rankTracks(mapped, "radio"),
+                            manager.queue.value,
+                        )
                     val ranked =
                         musicBrain.sequenceRadioBatch(
-                            musicBrain.rankTracks(mapped, "radio"),
-                            io.github.aedev.flow.player.EnhancedMusicPlayerManager.currentTrack.value,
+                            approved,
+                            manager.currentTrack.value,
                             MusicRadioPlanner.MAX_POOL_SIZE,
                         )
                     Log.d(TAG, "Radio seeded from $seedId: ${ranked.size} tracks, continuation=${radioContinuation != null}")
                     if (ranked.isNotEmpty()) {
-                        io.github.aedev.flow.player.EnhancedMusicPlayerManager
-                            .updateAutomixItems(ranked)
+                        manager.updateAutomixItems(ranked)
                         // The queue may already be short (or ended) by the time the
                         // seed arrives — move pool tracks into it right away.
                         withContext(Dispatchers.Main) { maybeExtendRadio() }
@@ -1831,8 +1840,16 @@ class Media3MusicService : MediaLibraryService() {
         val remaining = player.mediaItemCount - player.currentMediaItemIndex - 1
         if (!ended && remaining > RADIO_MIN_UPCOMING) return
 
-        val queueIds = manager.queue.value.mapTo(HashSet()) { videoSwitch.listenId(it.videoId) }
-        val batch = MusicRadioPlanner.nextBatch(manager.automixItems.value, queueIds, RADIO_APPEND_BATCH)
+        val queue = manager.queue.value
+        val queueIds = queue.mapTo(HashSet()) { videoSwitch.listenId(it.videoId) }
+        val approvedPool =
+            MusicAutoQueuePolicy.approve(
+                candidates = manager.automixItems.value,
+                queueTitles = MusicAutoQueuePolicy.normalizedTitles(queue),
+                state = musicBrain.autoQueueSnapshot,
+                nowMs = System.currentTimeMillis(),
+            )
+        val batch = MusicRadioPlanner.nextBatch(approvedPool, queueIds, RADIO_APPEND_BATCH)
         if (ended && batch.isNotEmpty() && !radioResumeWhenAppended) {
             radioResumeWhenAppended = true
             radioEndedItemCount = player.mediaItemCount
@@ -1849,7 +1866,7 @@ class Media3MusicService : MediaLibraryService() {
         }
         // A dead-ended queue with nothing appendable needs a fetch regardless of
         // pool size — the pool may be all duplicates of what already played.
-        val appendable = MusicRadioPlanner.appendableCount(manager.automixItems.value, queueIds)
+        val appendable = MusicRadioPlanner.appendableCount(approvedPool, queueIds)
         if (appendable < RADIO_POOL_LOW_WATER || (ended && batch.isEmpty())) extendRadioPool()
     }
 
@@ -1913,14 +1930,17 @@ class Media3MusicService : MediaLibraryService() {
             val tail = manager.automixItems.value.lastOrNull() ?: manager.queue.value.lastOrNull()
             val knownIds = (manager.queue.value + manager.automixItems.value).mapTo(HashSet()) { it.videoId }
             val ranked =
-                MusicRadioPlanner.blendSimilar(
-                    musicBrain.sequenceRadioBatch(
-                        musicBrain.rankTracks(mapped, "radio"),
-                        tail,
-                        MusicRadioPlanner.MAX_POOL_SIZE,
+                musicBrain.approveAutoRecommendations(
+                    MusicRadioPlanner.blendSimilar(
+                        musicBrain.sequenceRadioBatch(
+                            musicBrain.rankTracks(mapped, "radio"),
+                            tail,
+                            MusicRadioPlanner.MAX_POOL_SIZE,
+                        ),
+                        similar.await(),
+                        knownIds,
                     ),
-                    similar.await(),
-                    knownIds,
+                    manager.queue.value + manager.automixItems.value,
                 )
             Log.d(TAG, "Radio pool topped up with ${ranked.size} tracks, continuation=${radioContinuation != null}")
             if (ranked.isNotEmpty()) {

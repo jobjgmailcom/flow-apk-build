@@ -36,6 +36,31 @@ data class MusicTrackMeta(
     val thumbnail: String,
 )
 
+/** One song start: what began playing and when. Feeds the post-listen cooldown and the variety window. */
+data class MusicStart(
+    val trackId: String,
+    val artistKey: String,
+    val startedAt: Long,
+)
+
+/**
+ * Read-only projection of the feedback and listening state the automatic recommender
+ * filters on, republished under the engine mutex so a queue transition can check it
+ * without suspending.
+ */
+data class MusicBrainAutoQueueState(
+    /** Blocked plus dislike-cooldown artists, in every key form a track can match. */
+    val hiddenArtists: Set<String> = emptySet(),
+    /** Permanently blocked songs, by videoId. */
+    val blockedTracks: Set<String> = emptySet(),
+    /** Last listen or start per song, for the post-listen recommendation cooldown. */
+    val lastPlayedAt: Map<String, Long> = emptyMap(),
+    /** Normalized titles of songs heard inside the cooldown, so another upload is not suggested back either. */
+    val cooledTitles: Set<String> = emptySet(),
+    /** Recent song starts, for the per-artist radio variety window. */
+    val recentStarts: List<MusicStart> = emptyList(),
+)
+
 /** Hour-of-day × weekday/weekend bucket. Wire names must match the desktop sync format exactly. */
 enum class MusicTimeBucket(
     val wireName: String,
@@ -124,6 +149,15 @@ class MusicBrain {
     /** Permanent denylist. Affinity/history is preserved so an unblock warms back up naturally. */
     val blockedArtists: MutableSet<String> = HashSet()
 
+    /** Permanent song denylist by videoId. Meta is kept so a hidden song can still be listed by name. */
+    val blockedTracks: MutableSet<String> = HashSet()
+
+    /**
+     * Song starts of the last fifteen days, oldest first. The radio reads them as a
+     * moving two-hour window and as the post-listen recommendation cooldown.
+     */
+    val recentStarts: MutableList<MusicStart> = ArrayList()
+
     var discoveryAppetite: Double = MusicBrainParams.DISCOVERY_NEUTRAL
     var totalPlays: Int = 0
     var lastRotationDecay: Long = 0L
@@ -205,6 +239,19 @@ object MusicBrainParams {
     const val SEEN_ARTISTS_KEEP = 2500
     const val DISLIKED_MAX = 200
     const val BLOCKED_MAX = 1000
+    const val BLOCKED_TRACKS_MAX = 2000
+
+    // Automatic queueing
+
+    /** A song heard once stays out of the automatic queue for fifteen days. */
+    const val SONG_COOLDOWN_MS = 15L * 24 * 60 * 60 * 1000
+
+    /** At most [RADIO_ARTIST_WINDOW_STARTS] song starts per artist in any moving window this wide. */
+    const val RADIO_ARTIST_WINDOW_MS = 120L * 60 * 1000
+    const val RADIO_ARTIST_WINDOW_STARTS = 2
+    const val RECENT_STARTS_MAX = 2000
+    const val RECENT_STARTS_KEEP = 1500
+    const val RECENT_STARTS_TTL_MS = SONG_COOLDOWN_MS
 
     // Ranking
     const val ACT_DECAY = 0.5

@@ -6023,7 +6023,9 @@ class PlayerPreferences(
     /** What swiping a song in the music queue to the left does. */
     val queueSwipeLeftAction: Flow<QueueSwipeAction> =
         context.devicePreferencesDataStore.data
-            .map { preferences -> QueueSwipeAction.fromString(preferences[DeviceKeys.QUEUE_SWIPE_LEFT_ACTION], QueueSwipeAction.PLAY_NEXT) }
+            .map { preferences ->
+                QueueSwipeAction.fromString(preferences[DeviceKeys.QUEUE_SWIPE_LEFT_ACTION], QueueSwipeAction.BLOCK_ARTIST)
+            }
 
     suspend fun setQueueSwipeLeftAction(action: QueueSwipeAction) {
         context.devicePreferencesDataStore.edit { preferences ->
@@ -6034,7 +6036,9 @@ class PlayerPreferences(
     /** What swiping a song in the music queue to the right does. */
     val queueSwipeRightAction: Flow<QueueSwipeAction> =
         context.devicePreferencesDataStore.data
-            .map { preferences -> QueueSwipeAction.fromString(preferences[DeviceKeys.QUEUE_SWIPE_RIGHT_ACTION], QueueSwipeAction.REMOVE) }
+            .map { preferences ->
+                QueueSwipeAction.fromString(preferences[DeviceKeys.QUEUE_SWIPE_RIGHT_ACTION], QueueSwipeAction.BLOCK_TRACK)
+            }
 
     suspend fun setQueueSwipeRightAction(action: QueueSwipeAction) {
         context.devicePreferencesDataStore.edit { preferences ->
@@ -6795,6 +6799,8 @@ enum class MiniBarSwipeAction {
 
 /** A swipe on a song in the music queue. */
 enum class QueueSwipeAction {
+    BLOCK_ARTIST,
+    BLOCK_TRACK,
     PLAY_NEXT,
     MOVE_TO_END,
     REMOVE,

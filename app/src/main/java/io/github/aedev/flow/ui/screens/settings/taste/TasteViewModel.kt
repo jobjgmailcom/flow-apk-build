@@ -99,10 +99,12 @@ data class HiddenContent(
     /** A channel with a blank name is one the device has no name for yet. */
     val channels: List<NamedItem> = emptyList(),
     val artists: List<NamedItem> = emptyList(),
+    /** Permanently blocked songs, labelled with their artist. */
+    val songs: List<NamedItem> = emptyList(),
     /** Whether the names [channels] lack are being fetched. */
     val resolvingNames: Boolean = false,
 ) {
-    val count: Int get() = topics.size + channels.size + artists.size
+    val count: Int get() = topics.size + channels.size + artists.size + songs.size
 }
 
 @Immutable
@@ -238,6 +240,8 @@ class TasteViewModel
 
         fun unblockArtist(artistKey: String) = act { musicBrain.unblockArtist(artistKey) }
 
+        fun unblockTrack(trackId: String) = act { musicBrain.unblockTrack(trackId) }
+
         fun forgetChannel(channelId: String) = act { channelMemory.forget(channelId) }
 
         fun clearChannelMemory() = act { channelMemory.clear() }
@@ -333,6 +337,11 @@ class TasteViewModel
                 channels = hiddenChannelOrder(brain.blockedChannels.map { NamedItem(it, known[it].orEmpty()) }),
                 artists =
                     runCatching { musicBrain.getBlockedArtistsWithNames() }
+                        .getOrDefault(
+                            emptyList(),
+                        ).map { NamedItem(it.first, it.second) },
+                songs =
+                    runCatching { musicBrain.getBlockedTracksWithNames() }
                         .getOrDefault(
                             emptyList(),
                         ).map { NamedItem(it.first, it.second) },
