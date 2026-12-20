@@ -36,7 +36,7 @@ class MusicBrainLearnTest {
     ): Boolean = MusicBrainLearn.applyMusicSignal(brain, sig, MusicBrainLearn.newlyCrossed(0.0, sig.percentPlayed), at, coArtist)
 
     @Test
-    fun `full listen counts one play and pushes one timestamp`() {
+    fun `a full listen counts one play and pushes one timestamp`() {
         val brain = MusicBrain()
         val counted = listen(brain, signal())
         assertThat(counted).isTrue()
@@ -44,6 +44,67 @@ class MusicBrainLearnTest {
         assertThat(brain.trackPlays["t1"]).hasSize(1)
         assertThat(brain.trackMeta).containsKey("t1")
         assertThat(brain.totalPlays).isEqualTo(1)
+    }
+
+    @Test
+    fun `a counted listen builds per-song affinity and an explicit like floors it`() {
+        val brain = MusicBrain()
+        listen(brain, signal(), at = now)
+        val first = brain.trackAffinity.getValue("t1")
+        assertThat(first).isGreaterThan(0.0)
+        assertThat(first).isLessThan(MusicBrainParams.LIKE_SCORE_FLOOR)
+
+        listen(brain, signal(like = true), at = now + 1000)
+        assertThat(brain.trackAffinity.getValue("t1")).isAtLeast(MusicBrainParams.LIKE_SCORE_FLOOR)
+    }
+
+    @Test
+    fun `a quick skip demotes song affinity, artist rotation and discovery appetite`() {
+        val brain = MusicBrain()
+        listen(brain, signal(), at = now)
+        val affinityBefore = brain.trackAffinity.getValue("t1")
+        val rotationBefore = brain.recentRotation.getValue("UCartist1")
+        val appetiteBefore = brain.discoveryAppetite
+
+        MusicBrainLearn.applySkip(brain, "t1", "UCartist1", now + 10_000)
+
+        assertThat(brain.trackSkips["t1"]).isEqualTo(1)
+        assertThat(brain.lastSkippedAt["t1"]).isEqualTo(now + 10_000)
+        assertThat(brain.trackAffinity.getValue("t1"))
+            .isWithin(1e-9)
+            .of(affinityBefore * MusicBrainParams.SKIP_TRACK_SCORE_FACTOR)
+        assertThat(brain.recentRotation.getValue("UCartist1"))
+            .isWithin(1e-9)
+            .of(rotationBefore * MusicBrainParams.SKIP_ROTATION_FACTOR)
+        assertThat(brain.discoveryAppetite).isLessThan(appetiteBefore)
+    }
+
+    @Test
+    fun `a full listen forgives a prior skip`() {
+        val brain = MusicBrain()
+        listen(brain, signal(), at = now)
+        MusicBrainLearn.applySkip(brain, "t1", "UCartist1", now + 1000)
+        assertThat(brain.trackSkips).containsKey("t1")
+
+        listen(brain, signal(), at = now + 2000)
+
+        assertThat(brain.trackSkips).doesNotContainKey("t1")
+        assertThat(brain.lastSkippedAt).doesNotContainKey("t1")
+    }
+
+    @Test
+    fun `per-song state survives a persistence round trip`() {
+        val brain = MusicBrain()
+        listen(brain, signal().copy(genre = "synthwave"), at = now)
+        MusicBrainLearn.applySkip(brain, "t1", "UCartist1", now + 1000)
+
+        val restored = brain.toSerializable().toMusicBrain()
+
+        assertThat(restored.trackAffinity).isEqualTo(brain.trackAffinity)
+        assertThat(restored.trackSkips).isEqualTo(brain.trackSkips)
+        assertThat(restored.lastSkippedAt).isEqualTo(brain.lastSkippedAt)
+        assertThat(restored.trackGenre).isEqualTo(brain.trackGenre)
+        assertThat(restored.trackGenre["t1"]).isEqualTo("synthwave")
     }
 
     @Test

@@ -47,6 +47,9 @@ internal object MusicBrainLearn {
 
         val artist = sig.artistKey
         if (artist.isEmpty()) return false
+        if (sig.trackId.isNotEmpty()) {
+            sig.genre?.takeIf { it.isNotBlank() }?.let { brain.trackGenre[sig.trackId] = it }
+        }
 
         // Fold an older name-keyed entry into this id-keyed one before learning, so
         // backfilled "drake" and live "UC…" never accumulate as two artists.
@@ -75,6 +78,20 @@ internal object MusicBrainLearn {
             if (sig.isExplicitLike) {
                 e.liked = true
                 e.score = maxOf(e.score, MusicBrainParams.LIKE_SCORE_FLOOR)
+            }
+
+            if (sig.trackId.isNotEmpty()) {
+                val target =
+                    if (sig.isExplicitLike) {
+                        1.0
+                    } else {
+                        milestoneWeight(crossed.maxOrNull() ?: 1.0)
+                    }
+                var trackScore = ema(brain.trackAffinity[sig.trackId] ?: 0.0, target, MusicBrainParams.ALPHA_LONG)
+                if (sig.isExplicitLike) trackScore = maxOf(trackScore, MusicBrainParams.LIKE_SCORE_FLOOR)
+                brain.trackAffinity[sig.trackId] = trackScore
+                brain.trackSkips.remove(sig.trackId)
+                brain.lastSkippedAt.remove(sig.trackId)
             }
 
             brain.recentRotation[artist] =
@@ -133,6 +150,43 @@ internal object MusicBrainLearn {
         appetite += (MusicBrainParams.DISCOVERY_NEUTRAL - appetite) * MusicBrainParams.APPETITE_REGRESS
         if (wasNovel) appetite += MusicBrainParams.APPETITE_NOVEL_BONUS
         brain.discoveryAppetite = appetite.coerceIn(MusicBrainParams.APPETITE_MIN, MusicBrainParams.APPETITE_MAX)
+    }
+
+    /**
+     * A quick pass before the listen counted: demotes that song, softens the artist's rotation and
+     * appetite a little, and records why so a later full listen can forgive it.
+     */
+    fun applySkip(
+        brain: MusicBrain,
+        trackId: String,
+        artistKey: String,
+        nowMs: Long,
+    ) {
+        if (trackId.isNotEmpty()) {
+            val skips = ((brain.trackSkips[trackId] ?: 0) + 1).coerceAtMost(MusicBrainParams.TRACK_SKIP_COUNT_CAP)
+            brain.trackSkips[trackId] = skips
+            brain.lastSkippedAt[trackId] = nowMs
+            brain.trackAffinity[trackId]?.let { score ->
+                brain.trackAffinity[trackId] = (score * MusicBrainParams.SKIP_TRACK_SCORE_FACTOR).coerceIn(0.0, 1.0)
+            }
+        }
+        if (artistKey.isNotEmpty()) {
+            brain.recentRotation[artistKey]?.let { rot ->
+                val next = rot * MusicBrainParams.SKIP_ROTATION_FACTOR
+                if (next < MusicBrainParams.ROTATION_PRUNE_FLOOR) {
+                    brain.recentRotation.remove(artistKey)
+                } else {
+                    brain.recentRotation[artistKey] = next
+                }
+            }
+            brain.artistAffinity[artistKey]?.let { affinity ->
+                affinity.score = (affinity.score * MusicBrainParams.SKIP_ARTIST_SCORE_FACTOR).coerceIn(0.0, 1.0)
+            }
+        }
+        brain.discoveryAppetite =
+            (brain.discoveryAppetite - MusicBrainParams.APPETITE_SKIP_NUDGE)
+                .coerceIn(MusicBrainParams.APPETITE_MIN, MusicBrainParams.APPETITE_MAX)
+        prune(brain)
     }
 
     /** Reversible cooldown; a second dislike inside the cooldown escalates to a permanent block. */
@@ -375,6 +429,18 @@ internal object MusicBrainLearn {
         }
         keepTopBy(brain.trackPlays, MusicBrainParams.TRACK_PLAYS_MAX, MusicBrainParams.TRACK_PLAYS_KEEP) {
             brain.trackPlays[it]?.lastOrNull()?.toDouble() ?: 0.0
+        }
+        keepTopBy(brain.trackAffinity, MusicBrainParams.TRACK_AFFINITY_MAX, MusicBrainParams.TRACK_AFFINITY_KEEP) {
+            brain.trackAffinity[it] ?: 0.0
+        }
+        keepTopBy(brain.trackSkips, MusicBrainParams.TRACK_SKIPS_MAX, MusicBrainParams.TRACK_SKIPS_KEEP) { trackId ->
+            val last = brain.lastSkippedAt[trackId] ?: 0L
+            val skips = brain.trackSkips[trackId] ?: 0
+            last.toDouble() + skips * MusicBrainParams.SKIP_PENALTY_PER_SKIP
+        }
+        brain.lastSkippedAt.keys.retainAll(brain.trackSkips.keys)
+        keepTopBy(brain.trackGenre, MusicBrainParams.TRACK_GENRE_MAX, MusicBrainParams.TRACK_GENRE_KEEP) { trackId ->
+            brain.trackAffinity[trackId] ?: 0.0
         }
         if (brain.trackMeta.size > brain.trackPlays.size) {
             brain.trackMeta.keys.retainAll(brain.trackPlays.keys)

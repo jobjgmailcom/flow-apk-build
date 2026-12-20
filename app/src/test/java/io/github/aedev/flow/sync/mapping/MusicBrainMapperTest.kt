@@ -31,6 +31,10 @@ class MusicBrainMapperTest {
                 ),
             trackPlays = mapOf("t1" to listOf(1L, 2L)),
             trackMeta = mapOf("t1" to MusicBrainStorage.SerializableTrackMeta("Song", "NF", "UCnf", "thumb")),
+            trackAffinity = mapOf("t1" to 0.8),
+            trackSkips = mapOf("t_skip" to 2),
+            lastSkippedAt = mapOf("t_skip" to 700L),
+            trackGenre = mapOf("t1" to "pop"),
             seenArtists = listOf("UCnf"),
             blockedArtists = listOf("UCbad"),
             dislikedArtists = mapOf("UCmeh" to 500L),
@@ -75,6 +79,10 @@ class MusicBrainMapperTest {
         assertThat(back.artistAffinity.getValue("UCnf").plays).isEqualTo(5)
         assertThat(back.artistAffinity.getValue("UCnf").display).isEqualTo("NF")
         assertThat(back.artistRelated).isEqualTo(local.artistRelated)
+        assertThat(back.trackAffinity).isEqualTo(local.trackAffinity)
+        assertThat(back.trackSkips).isEqualTo(local.trackSkips)
+        assertThat(back.lastSkippedAt).isEqualTo(local.lastSkippedAt)
+        assertThat(back.trackGenre).isEqualTo(local.trackGenre)
         assertThat(back.backfilled).isTrue()
         assertThat(back.lastRotationDecay).isEqualTo(999L)
         assertThat(back.blockedArtists).containsExactly("UCbad")

@@ -216,6 +216,10 @@ class MusicBrainEngine
             // time still belongs in the recap ledger's minutes.
             val crossed = MusicBrainLearn.newlyCrossed(0.0, pct)
             val now = System.currentTimeMillis()
+            // A deliberate quick pass: before the listen counts, and long enough not
+            // to be a failed load that moved on.
+            val skippedQuickly =
+                pct < MusicBrainParams.SKIP_MAX_PERCENT && playedMs >= MusicBrainParams.SKIP_MIN_PLAY_MS
             mutex.withLock {
                 val wasNewArtist = signal.artistKey !in brain.seenArtists
                 var counted = false
@@ -229,6 +233,10 @@ class MusicBrainEngine
                     Log.i(TAG, "listen ${track.videoId} pct=${"%.2f".format(pct)} counted=$counted artist=${signal.artistKey}")
                 } else {
                     Log.d(TAG, "listen ${track.videoId} pct=$pct below first milestone")
+                }
+                if (skippedQuickly && !counted) {
+                    MusicBrainLearn.applySkip(brain, signal.trackId, signal.artistKey, now)
+                    refreshFeedbackStateLocked()
                 }
                 MusicStatsLedgerOps.record(
                     ledger,
@@ -363,7 +371,7 @@ class MusicBrainEngine
                 mutex.withLock {
                     if (tracks.size == 1) {
                         val key = tracks[0].primaryArtistKey()
-                        if (brain.isArtistBlocked(key)) emptyList() else tracks
+                        if (brain.isArtistBlocked(key) || tracks[0].videoId in brain.blockedTracks) emptyList() else tracks
                     } else {
                         val inputs = tracks.map { MusicRankInput(trackId = it.videoId, artistKey = it.primaryArtistKey()) }
                         MusicBrainRanker.rank(brain, inputs, surface, System.currentTimeMillis()).map { tracks[it] }
@@ -419,6 +427,54 @@ class MusicBrainEngine
             ensureInitialized()
             mutex.withLock { MusicBrainLearn.recordArtistRelated(brain, artistKey, relatedKeys) }
             scheduleDebouncedSave()
+        }
+
+        /**
+         * Related artists of the listener's top artists that the radio has not drawn from yet,
+         * unseen ones first, so radio top-ups can add a source beyond the seed's own playlist.
+         */
+        suspend fun unusedRelatedArtistKeys(
+            exclude: Set<String>,
+            limit: Int,
+        ): List<String> {
+            if (limit <= 0) return emptyList()
+            ensureInitialized()
+            val now = System.currentTimeMillis()
+            return mutex.withLock {
+                val anchors =
+                    brain
+                        .topArtists(MusicBrainParams.COOC_ANCHOR_ARTISTS)
+                        .map { it.first }
+                        .filter { !brain.isArtistBlocked(it) }
+                val unseen = LinkedHashSet<String>()
+                val seen = LinkedHashSet<String>()
+                for (anchor in anchors) {
+                    for (key in brain.artistRelated[anchor].orEmpty()) {
+                        if (key.isEmpty() || key in exclude || !isIdKeyedArtist(key)) continue
+                        if (brain.isArtistBlocked(key) || MusicBrainRanker.isInDislikeCooldown(brain, key, now)) continue
+                        if (key in brain.seenArtists) seen.add(key) else unseen.add(key)
+                    }
+                }
+                (unseen + seen).take(limit)
+            }
+        }
+
+        /** Why [track] ranks where it does on [surface]; null when a block keeps it out. */
+        suspend fun explainTrack(
+            track: MusicTrack,
+            surface: String,
+        ): MusicExplanation? {
+            ensureInitialized()
+            return mutex.withLock {
+                val artist = track.primaryArtistKey()
+                if (brain.isArtistBlocked(artist) || track.videoId in brain.blockedTracks) return@withLock null
+                MusicBrainRanker.explain(
+                    brain,
+                    MusicRankInput(trackId = track.videoId, artistKey = artist),
+                    surface,
+                    System.currentTimeMillis(),
+                )
+            }
         }
 
         /** Co-occurrence-clustered Daily Mix seeds; empty until real multi-artist sessions exist. */

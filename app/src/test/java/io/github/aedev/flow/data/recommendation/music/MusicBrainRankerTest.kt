@@ -45,6 +45,82 @@ class MusicBrainRankerTest {
     }
 
     @Test
+    fun `per-song affinity prefers the loved deep cut of the same artist`() {
+        val brain = brainWithFavorite()
+        brain.trackAffinity["deep"] = 0.9
+        brain.trackAffinity["filler"] = 0.05
+        val inputs = listOf(input("filler", "UCfav"), input("deep", "UCfav"), input("other", "UCother"))
+
+        val order = MusicBrainRanker.rank(brain, inputs, MusicBrainRanker.SURFACE_QUICK_PICKS, now)
+
+        assertThat(order.indexOf(1)).isLessThan(order.indexOf(0))
+    }
+
+    @Test
+    fun `a skipped song ranks below an unskipped one from the same favorite artist`() {
+        val brain = brainWithFavorite()
+        brain.trackAffinity["a"] = 0.8
+        brain.trackAffinity["b"] = 0.8
+        MusicBrainLearn.applySkip(brain, "a", "UCfav", now)
+        val inputs = listOf(input("a", "UCfav"), input("b", "UCfav"))
+
+        val order = MusicBrainRanker.rank(brain, inputs, MusicBrainRanker.SURFACE_QUICK_PICKS, now)
+
+        assertThat(order).containsExactly(1, 0).inOrder()
+    }
+
+    @Test
+    fun `related artist edges out an unrelated stranger`() {
+        val brain = brainWithFavorite()
+        MusicBrainLearn.recordArtistRelated(brain, "UCfav", listOf("UCrelated"))
+        val inputs = listOf(input("x", "UCstranger"), input("r", "UCrelated"))
+
+        val order = MusicBrainRanker.rank(brain, inputs, MusicBrainRanker.SURFACE_QUICK_PICKS, now)
+
+        assertThat(order.first()).isEqualTo(1)
+        assertThat(MusicBrainRanker.relatedScore(brain, "UCrelated", listOf("UCfav"))).isGreaterThan(0.0)
+        assertThat(MusicBrainRanker.relatedScore(brain, "UCstranger", listOf("UCfav"))).isEqualTo(0.0)
+    }
+
+    @Test
+    fun `track genre and current time bucket boost a matching track`() {
+        val brain = brainWithFavorite()
+        brain.trackGenre["genreTrack"] = "synthwave"
+        brain.genreAffinity["synthwave"] = 0.8
+        brain.timeBuckets[MusicTimeBucket.fromTimestamp(now)] = hashMapOf("synthwave" to 10.0)
+        val inputs = listOf(input("plain", "UCfav"), input("genreTrack", "UCfav"))
+
+        val order = MusicBrainRanker.rank(brain, inputs, MusicBrainRanker.SURFACE_QUICK_PICKS, now)
+
+        assertThat(inputs[order.first()].trackId).isEqualTo("genreTrack")
+    }
+
+    @Test
+    fun `explanation lists the leading scoring reasons`() {
+        val brain = brainWithFavorite()
+        brain.trackAffinity["f"] = 0.9
+
+        val explanation =
+            MusicBrainRanker.explain(brain, input("f", "UCfav"), MusicBrainRanker.SURFACE_QUICK_PICKS, now)
+
+        assertThat(explanation.score).isGreaterThan(0.0)
+        assertThat(explanation.reasons).isNotEmpty()
+        assertThat(explanation.reasons.first()).contains("artist affinity")
+        assertThat(explanation.reasons.any { it.startsWith("per-song affinity") }).isTrue()
+    }
+
+    @Test
+    fun `explanation notes dislike cooldown`() {
+        val brain = brainWithFavorite("UCdisliked")
+        brain.dislikedArtists["UCdisliked"] = now
+
+        val explanation =
+            MusicBrainRanker.explain(brain, input("d", "UCdisliked"), MusicBrainRanker.SURFACE_QUICK_PICKS, now)
+
+        assertThat(explanation.reasons).contains("dislike cooldown")
+    }
+
+    @Test
     fun `discover exposes more novelty than quick picks on the same pool`() {
         val brain = brainWithFavorite()
         // Make novel artists taste-adjacent through the cooc graph so they count as discovery.

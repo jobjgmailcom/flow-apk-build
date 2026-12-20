@@ -70,6 +70,10 @@ internal class MusicBrainStorage(
         val genreAffinity: Map<String, Double> = emptyMap(),
         val trackPlays: Map<String, List<Long>> = emptyMap(),
         val trackMeta: Map<String, SerializableTrackMeta> = emptyMap(),
+        val trackAffinity: Map<String, Double> = emptyMap(),
+        val trackSkips: Map<String, Int> = emptyMap(),
+        val lastSkippedAt: Map<String, Long> = emptyMap(),
+        val trackGenre: Map<String, String> = emptyMap(),
         val recentRotation: Map<String, Double> = emptyMap(),
         val artistCooc: Map<String, Double> = emptyMap(),
         val artistRelated: Map<String, List<String>> = emptyMap(),
@@ -156,6 +160,8 @@ private fun MusicBrainStorage.SerializableMusicBrain.hasAnyState(): Boolean =
     totalPlays > 0 ||
         artistAffinity.isNotEmpty() ||
         trackPlays.isNotEmpty() ||
+        trackAffinity.isNotEmpty() ||
+        trackSkips.isNotEmpty() ||
         seenArtists.isNotEmpty() ||
         blockedArtists.isNotEmpty() ||
         blockedTracks.isNotEmpty() ||
@@ -175,6 +181,10 @@ internal fun MusicBrain.toSerializable(): MusicBrainStorage.SerializableMusicBra
             trackMeta.mapValues { (_, m) ->
                 MusicBrainStorage.SerializableTrackMeta(m.title, m.artist, m.artistKey, m.thumbnail)
             },
+        trackAffinity = trackAffinity.toMap(),
+        trackSkips = trackSkips.toMap(),
+        lastSkippedAt = lastSkippedAt.toMap(),
+        trackGenre = trackGenre.toMap(),
         recentRotation = recentRotation.toMap(),
         artistCooc = artistCooc.toMap(),
         artistRelated = artistRelated.mapValues { it.value.toList() },
@@ -201,6 +211,10 @@ internal fun MusicBrainStorage.SerializableMusicBrain.toMusicBrain(): MusicBrain
     trackMeta.forEach { (k, m) ->
         brain.trackMeta[k] = MusicTrackMeta(m.title, m.artist, m.artistKey, m.thumbnail)
     }
+    brain.trackAffinity.putAll(trackAffinity)
+    brain.trackSkips.putAll(trackSkips)
+    brain.lastSkippedAt.putAll(lastSkippedAt)
+    brain.trackGenre.putAll(trackGenre)
     brain.recentRotation.putAll(recentRotation)
     brain.artistCooc.putAll(artistCooc)
     artistRelated.forEach { (k, v) -> brain.artistRelated[k] = v.toMutableList() }

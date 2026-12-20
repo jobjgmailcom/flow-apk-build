@@ -166,6 +166,7 @@ class Media3MusicService : MediaLibraryService() {
         private const val RADIO_POOL_LOW_WATER = 15
         private const val RADIO_SIMILAR_TIMEOUT_MS = 10_000L
         private const val RADIO_FETCH_TIMEOUT_MS = 15_000L
+        private const val RADIO_RELATED_PER_CALL = 4
         private const val MUSIC_URI_SCHEME = "music"
 
         private val CommandToggleShuffle = SessionCommand(ACTION_TOGGLE_SHUFFLE, Bundle.EMPTY)
@@ -258,6 +259,7 @@ class Media3MusicService : MediaLibraryService() {
     @Volatile private var radioAnchors: List<String> = emptyList()
 
     @Volatile private var usedRadioAnchors: Set<String> = emptySet()
+    private val usedRelatedRadioArtists: MutableSet<String> = HashSet()
     private var radioTopUpJob: Job? = null
     private var radioRetryJob: Job? = null
     private var radioStallRetries = 0
@@ -1787,6 +1789,7 @@ class Media3MusicService : MediaLibraryService() {
         radioEndpoint = null
         radioAnchors = emptyList()
         usedRadioAnchors = emptySet()
+        usedRelatedRadioArtists.clear()
         radioResumeWhenAppended = false
         radioStallRetries = 0
         manager.setRadioStationActive(context.explicit)
@@ -1980,6 +1983,7 @@ class Media3MusicService : MediaLibraryService() {
         coroutineScope {
             val manager = io.github.aedev.flow.player.EnhancedMusicPlayerManager
             val similar = async { similarSongsForRadio() }
+            val relatedArtists = async { relatedArtistSongsForRadio() }
             val endpoint = radioEndpoint
             val continuation = radioContinuation
             val page =
@@ -2022,7 +2026,7 @@ class Media3MusicService : MediaLibraryService() {
                             tail,
                             MusicRadioPlanner.MAX_POOL_SIZE,
                         ),
-                        similar.await(),
+                        similar.await() + relatedArtists.await(),
                         knownIds,
                     ),
                     manager.queue.value + manager.automixItems.value,
@@ -2055,6 +2059,32 @@ class Media3MusicService : MediaLibraryService() {
                 delay(wait)
                 maybeExtendRadio()
             }
+    }
+
+    /**
+     * Top songs of one "fans also like" artist from the brain's related graph, one fresh artist per
+     * refill, mixed into the radio as an extra candidate source beyond the seed's own radio page
+     * and similarity lookups. Blocked or cooldown artists never enter the graph queue.
+     */
+    private suspend fun relatedArtistSongsForRadio(): List<MusicTrack> {
+        val key = musicBrain.unusedRelatedArtistKeys(usedRelatedRadioArtists, 1).firstOrNull() ?: return emptyList()
+        usedRelatedRadioArtists += key
+        return try {
+            withTimeoutOrNull(RADIO_FETCH_TIMEOUT_MS) {
+                InnertubeMusicService
+                    .fetchArtistDetails(key)
+                    ?.topTracks
+                    .orEmpty()
+                    .filterNot { it.isVideoSong }
+                    .distinctBy { it.videoId }
+                    .take(RADIO_RELATED_PER_CALL)
+            }.orEmpty()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Related artist songs for radio failed: ${e.message}")
+            emptyList()
+        }
     }
 
     /**

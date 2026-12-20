@@ -46,6 +46,29 @@ class MusicBrainMixesTest {
     }
 
     @Test
+    fun `related artist edges seed a mix without co-listening`() {
+        val brain = brainWith("UCa" to 0.9, "UCb" to 0.8)
+        MusicBrainLearn.recordArtistRelated(brain, "UCa", listOf("UCb"))
+
+        val mixes = MusicBrainMixes.dailyMixes(brain, now, maxMixes = 3)
+
+        assertThat(mixes).hasSize(1)
+        assertThat(mixes.first().seedTrackIds).containsExactly("t_UCa", "t_UCb").inOrder()
+    }
+
+    @Test
+    fun `daily mix picks the artist's highest-affinity track`() {
+        val brain = brainWith("UCa" to 0.9, "UCb" to 0.8)
+        MusicBrainLearn.recordArtistRelated(brain, "UCa", listOf("UCb"))
+        brain.trackMeta["deep"] = MusicTrackMeta("Deep cut", "Artist UCa", "UCa", "")
+        brain.trackAffinity["deep"] = 0.95
+
+        val mixes = MusicBrainMixes.dailyMixes(brain, now, maxMixes = 3)
+
+        assertThat(mixes.first().seedTrackIds.first()).isEqualTo("deep")
+    }
+
+    @Test
     fun `empty graph yields no mixes`() {
         val brain = brainWith("UCa" to 0.9, "UCb" to 0.8)
         assertThat(MusicBrainMixes.dailyMixes(brain, now, maxMixes = 3)).isEmpty()

@@ -6,7 +6,9 @@
 
 package io.github.aedev.flow.data.recommendation.music
 
-import java.util.Calendar
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.ZoneId
 import java.util.EnumMap
 
 /*
@@ -94,10 +96,9 @@ enum class MusicTimeBucket(
 
         /** Buckets use LOCAL time, matching the desktop engine. */
         fun fromTimestamp(timestampMs: Long): MusicTimeBucket {
-            val cal = Calendar.getInstance().apply { timeInMillis = timestampMs }
-            val day = cal.get(Calendar.DAY_OF_WEEK)
-            val isWeekend = day == Calendar.SATURDAY || day == Calendar.SUNDAY
-            return fromParts(cal.get(Calendar.HOUR_OF_DAY), isWeekend)
+            val local = Instant.ofEpochMilli(timestampMs).atZone(ZoneId.systemDefault())
+            val isWeekend = local.dayOfWeek == DayOfWeek.SATURDAY || local.dayOfWeek == DayOfWeek.SUNDAY
+            return fromParts(local.hour, isWeekend)
         }
 
         fun fromWire(name: String): MusicTimeBucket? = entries.firstOrNull { it.wireName == name }
@@ -128,6 +129,16 @@ class MusicBrain {
     /** ACT-R base-level history: play timestamps (ms), oldest→newest, ring of [MusicBrainParams.TRACK_RING]. */
     val trackPlays: MutableMap<String, MutableList<Long>> = HashMap()
     val trackMeta: MutableMap<String, MusicTrackMeta> = HashMap()
+
+    /** Long-term per-song taste, separate from the artist: a loved deep cut can outrank a filler track. */
+    val trackAffinity: MutableMap<String, Double> = HashMap()
+
+    /** Quick skips per song, forgiven by a full listen; decays in the ranker. */
+    val trackSkips: MutableMap<String, Int> = HashMap()
+    val lastSkippedAt: MutableMap<String, Long> = HashMap()
+
+    /** Last genre hint seen for a song; lets genre/context coherence score tracks, not only new seeds. */
+    val trackGenre: MutableMap<String, String> = HashMap()
 
     /** Medium-term "into it lately" overlay, decayed daily. */
     val recentRotation: MutableMap<String, Double> = HashMap()
@@ -229,6 +240,13 @@ object MusicBrainParams {
     const val TRACK_PLAYS_MAX = 400
     const val TRACK_PLAYS_KEEP = 350
     const val TRACK_RING = 8
+    const val TRACK_AFFINITY_MAX = 600
+    const val TRACK_AFFINITY_KEEP = 500
+    const val TRACK_SKIPS_MAX = 500
+    const val TRACK_SKIPS_KEEP = 400
+    const val TRACK_GENRE_MAX = 600
+    const val TRACK_GENRE_KEEP = 500
+    const val TRACK_SKIP_COUNT_CAP = 5
     const val RECENT_ROTATION_MAX = 400
     const val RECENT_ROTATION_KEEP = 300
     const val ARTIST_COOC_MAX = 2000
@@ -264,6 +282,17 @@ object MusicBrainParams {
     // Ranking
     const val ACT_DECAY = 0.5
     const val ACT_DT_FLOOR_HOURS = 0.05
+
+    // Skip learning: a deliberate quick pass, not an auto-advance or a failed load.
+    const val SKIP_MAX_PERCENT = 0.30
+    const val SKIP_MIN_PLAY_MS = 3_000L
+    const val SKIP_TRACK_SCORE_FACTOR = 0.5
+    const val SKIP_ARTIST_SCORE_FACTOR = 0.96
+    const val SKIP_ROTATION_FACTOR = 0.85
+    const val SKIP_PENALTY_PER_SKIP = 0.18
+    const val SKIP_PENALTY_CAP = 0.6
+    const val SKIP_PENALTY_HALF_LIFE_MS = 14L * 24 * 60 * 60 * 1000
+    const val APPETITE_SKIP_NUDGE = 0.01
 
     // Local shelves (Rediscover / time-of-day rotation)
     const val REDISCOVER_MIN_PLAYS = 3

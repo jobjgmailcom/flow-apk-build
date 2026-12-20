@@ -22,6 +22,7 @@ internal object MusicBrainMixes {
     const val MAX_CANDIDATE_ARTISTS = 25
     const val CLUSTER_MAX_ARTISTS = 5
     const val MIN_COOC_WEIGHT = 1.0
+    const val RELATED_MIX_WEIGHT = 1.0
     const val SEEDS_PER_MIX = 4
     const val MAX_MIXES_CAP = 8
 
@@ -32,7 +33,7 @@ internal object MusicBrainMixes {
         seedsPerMix: Int = SEEDS_PER_MIX,
     ): List<DailyMixSeed> {
         val cap = maxMixes.coerceIn(1, MAX_MIXES_CAP)
-        if (brain.artistCooc.isEmpty() || brain.trackMeta.isEmpty()) return emptyList()
+        if ((brain.artistCooc.isEmpty() && brain.artistRelated.isEmpty()) || brain.trackMeta.isEmpty()) return emptyList()
 
         val artistsWithTracks =
             brain.trackMeta.values.mapNotNullTo(HashSet()) { meta ->
@@ -43,6 +44,20 @@ internal object MusicBrainMixes {
                 .topArtists(MAX_CANDIDATE_ARTISTS)
                 .map { it.first }
                 .filter { it in artistsWithTracks && !brain.isArtistBlocked(it) }
+
+        fun edgeWeight(
+            a: String,
+            b: String,
+        ): Double {
+            val cooc = brain.artistCooc[musicPairKey(a, b)] ?: 0.0
+            val related =
+                if (b in brain.artistRelated[a].orEmpty() || a in brain.artistRelated[b].orEmpty()) {
+                    RELATED_MIX_WEIGHT
+                } else {
+                    0.0
+                }
+            return maxOf(cooc, related)
+        }
 
         val assigned = HashSet<String>()
         val mixes = ArrayList<DailyMixSeed>()
@@ -55,8 +70,8 @@ internal object MusicBrainMixes {
                 candidates
                     .filter { it != anchor && it !in assigned }
                     .mapNotNull { c ->
-                        brain.artistCooc[musicPairKey(anchor, c)]
-                            ?.takeIf { it >= MIN_COOC_WEIGHT }
+                        edgeWeight(anchor, c)
+                            .takeIf { it >= MIN_COOC_WEIGHT }
                             ?.let { c to it }
                     }.sortedByDescending { it.second }
                     .take(CLUSTER_MAX_ARTISTS - 1)
@@ -80,14 +95,16 @@ internal object MusicBrainMixes {
         return mixes
     }
 
-    /** The artist's track with the highest ACT-R activation, as (trackId, display name). */
+    /** The artist's track with the highest per-song affinity, then ACT-R activation. */
     private fun topTrackForArtist(
         brain: MusicBrain,
         artistKey: String,
         nowMs: Long,
     ): Pair<String, String>? =
         brain.trackMeta.entries
-            .filter { it.value.artistKey == artistKey }
-            .maxByOrNull { MusicBrainRanker.baseLevelActivation(brain, it.key, nowMs) }
-            ?.let { it.key to it.value.artist }
+            .filter { it.value.artistKey == artistKey && it.key !in brain.blockedTracks }
+            .maxWithOrNull(
+                compareBy<Map.Entry<String, MusicTrackMeta>> { brain.trackAffinity[it.key] ?: 0.0 }
+                    .thenBy { MusicBrainRanker.baseLevelActivation(brain, it.key, nowMs) },
+            )?.let { it.key to it.value.artist }
 }
