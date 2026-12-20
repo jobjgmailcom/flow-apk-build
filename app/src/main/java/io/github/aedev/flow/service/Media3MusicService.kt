@@ -164,6 +164,8 @@ class Media3MusicService : MediaLibraryService() {
         private const val RADIO_MIN_UPCOMING = 3
         private const val RADIO_APPEND_BATCH = 10
         private const val RADIO_POOL_LOW_WATER = 15
+        private const val RADIO_REFILL_MAX_PAGES = 3
+        private const val RADIO_REFILL_MAX_EMPTY = 2
         private const val RADIO_SIMILAR_TIMEOUT_MS = 10_000L
         private const val RADIO_FETCH_TIMEOUT_MS = 15_000L
         private const val RADIO_RELATED_PER_CALL = 4
@@ -1958,7 +1960,13 @@ class Media3MusicService : MediaLibraryService() {
         )
     }
 
-    /** Fetch the next radio page and APPEND it to the pool — never replaces. */
+    /**
+     * Fetch radio candidates and append them to the pool without replacing what is
+     * already there. The strict artist wait can leave a page short, so keep fetching
+     * (up to the per-run cap) while the pool is still below the low-water mark. Empty
+     * pages are bounded too: when the sources run dry the queue stays shorter instead
+     * of breaking the wait, and the normal advance/ended retries try again later.
+     */
     private fun extendRadioPool() {
         if (radioTopUpJob?.isActive == true) return
         io.github.aedev.flow.player.EnhancedMusicPlayerManager
@@ -1966,7 +1974,15 @@ class Media3MusicService : MediaLibraryService() {
         radioTopUpJob =
             lifecycleScope.launch(Dispatchers.IO) {
                 try {
-                    topUpRadioPool()
+                    var pages = 0
+                    var emptyPages = 0
+                    while (pages < RADIO_REFILL_MAX_PAGES) {
+                        val added = topUpRadioPool()
+                        pages++
+                        emptyPages = if (added) 0 else emptyPages + 1
+                        if (emptyPages >= RADIO_REFILL_MAX_EMPTY) break
+                        if (!withContext(Dispatchers.Main) { radioPoolNeedsRefill() }) break
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -1979,7 +1995,23 @@ class Media3MusicService : MediaLibraryService() {
             }
     }
 
-    private suspend fun topUpRadioPool(): Unit =
+    /** Whether the on-device reserve still needs candidates to absorb the next strict cut. */
+    private fun radioPoolNeedsRefill(): Boolean {
+        val manager = io.github.aedev.flow.player.EnhancedMusicPlayerManager
+        if (!radioAutoplayEnabled && !manager.radioStationActive.value) return false
+        if (!::player.isInitialized) return false
+        if (player.repeatMode != Player.REPEAT_MODE_OFF) return false
+        if (manager.currentTrack.value
+                ?.videoId
+                .let(LocalMediaIds::isLocal)
+        ) {
+            return false
+        }
+        val queueIds = manager.queue.value.mapTo(HashSet()) { it.videoId }
+        return MusicRadioPlanner.appendableCount(manager.automixItems.value, queueIds) < RADIO_POOL_LOW_WATER
+    }
+
+    private suspend fun topUpRadioPool(): Boolean =
         coroutineScope {
             val manager = io.github.aedev.flow.player.EnhancedMusicPlayerManager
             val similar = async { similarSongsForRadio() }
@@ -2001,13 +2033,15 @@ class Media3MusicService : MediaLibraryService() {
                                 ?.takeUnless(LocalMediaIds::isLocal)
                     if (anchorId == null) {
                         similar.cancel()
-                        return@coroutineScope
+                        relatedArtists.cancel()
+                        return@coroutineScope false
                     }
                     withTimeoutOrNull(RADIO_FETCH_TIMEOUT_MS) { YouTube.next(WatchEndpoint(playlistId = "RDAMVM$anchorId")).getOrNull() }
                 }
             if (page == null) {
                 similar.cancel()
-                return@coroutineScope
+                relatedArtists.cancel()
+                return@coroutineScope false
             }
             radioContinuation = page.continuation
             radioEndpoint = page.endpoint
@@ -2042,7 +2076,9 @@ class Media3MusicService : MediaLibraryService() {
                     trimRadioPool()
                     maybeExtendRadio()
                 }
+                return@coroutineScope true
             }
+            false
         }
 
     /**

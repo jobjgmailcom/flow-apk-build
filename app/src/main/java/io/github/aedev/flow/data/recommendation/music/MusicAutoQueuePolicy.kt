@@ -18,12 +18,6 @@ import java.text.Normalizer
  * tested without a player or a database.
  */
 internal object MusicAutoQueuePolicy {
-    /**
-     * How few songs of an automatic page stay when the excess of an artist is left out.
-     * Under this the wait gives way instead, so a short page still plays whole.
-     */
-    const val MIN_RADIO_KEEP = 15
-
     private val MARKS = Regex("\\p{Mn}+")
     private val BRACKETS = Regex("\\([^)]*\\)|\\[[^\\]]*\\]")
     private val FEATURING = Regex("\\b(feat\\.?|ft\\.?|featuring)\\b.*$", RegexOption.IGNORE_CASE)
@@ -78,8 +72,9 @@ internal object MusicAutoQueuePolicy {
      * their order. [queue] is the play order the candidates would join: its titles keep
      * their duplicates out (manual songs included) and its last songs are the artist
      * wait's first turn, so an artist cannot come back until the configured number of
-     * songs by others has played. The excess of an artist the wait has no room for is
-     * left out, but never below [MIN_RADIO_KEEP] songs when the page brings more.
+     * songs by others has played. The wait is hard: a page may come back shorter when
+     * its candidates are not varied enough. Callers refill the radio instead of relaxing
+     * the wait to keep a page size.
      */
     fun approve(
         candidates: List<MusicTrack>,
@@ -109,9 +104,9 @@ internal object MusicAutoQueuePolicy {
     }
 
     /**
-     * Leaves out the songs that would bring an artist back before [gapSongs] songs by
-     * others played, counting the last songs of [queue] as the wait's first turn. Once
-     * only [MIN_RADIO_KEEP] songs remain the wait gives way rather than emptying the page.
+     * Keeps the longest in-order prefix whose artists stay [gapSongs] songs by others
+     * apart, counting the last songs of [queue] as the wait's first turn. A candidate
+     * that would bring an artist back too soon is left out, never used to fill a quota.
      */
     private fun trimArtistExcess(
         candidates: List<MusicTrack>,
@@ -120,35 +115,25 @@ internal object MusicAutoQueuePolicy {
     ): List<MusicTrack> {
         val gap = gapSongs.coerceAtLeast(0)
         if (gap == 0 || candidates.size <= 1) return candidates
-        val floor = minOf(MIN_RADIO_KEEP, candidates.size)
-        val kept = candidates.toMutableList()
-        while (kept.size > floor) {
-            val offending = firstArtistTooSoon(kept, queue, gap)
-            if (offending < 0) break
-            kept.removeAt(offending)
-        }
-        return kept
-    }
-
-    /** The first song of [kept] whose artist played inside [gap] songs before it, or -1. */
-    private fun firstArtistTooSoon(
-        kept: List<MusicTrack>,
-        queue: List<MusicTrack>,
-        gap: Int,
-    ): Int {
         val window = ArrayDeque<String>(gap)
         for (index in maxOf(0, queue.size - gap) until queue.size) {
             val artist = queue[index].primaryArtistKey()
-            if (artist.isNotEmpty()) window.addLast(artist)
+            if (artist.isNotEmpty()) {
+                window.addLast(artist)
+                if (window.size > gap) window.removeFirst()
+            }
         }
-        for ((index, track) in kept.withIndex()) {
+        val kept = ArrayList<MusicTrack>(candidates.size)
+        for (track in candidates) {
             val artist = track.primaryArtistKey()
-            if (artist.isEmpty()) continue
-            if (artist in window) return index
-            window.addLast(artist)
-            if (window.size > gap) window.removeFirst()
+            if (artist.isNotEmpty() && artist in window) continue
+            kept += track
+            if (artist.isNotEmpty()) {
+                window.addLast(artist)
+                if (window.size > gap) window.removeFirst()
+            }
         }
-        return -1
+        return kept
     }
 
     /** The songs of [queue] whose normalized title matches [track]. */

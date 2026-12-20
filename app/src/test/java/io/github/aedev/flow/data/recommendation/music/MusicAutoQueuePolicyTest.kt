@@ -162,16 +162,68 @@ class MusicAutoQueuePolicyTest {
     }
 
     @Test
-    fun `a small page keeps its songs even when an artist repeats`() {
+    fun `a small page still drops repeats inside the wait`() {
         val candidates = (0 until 6).map { track("a$it", artist = "Repeat") }
-        assertThat(approve(candidates, state = state(artistGapSongs = 3))).hasSize(6)
+        val approved = approve(candidates, state = state(artistGapSongs = 3))
+        assertThat(approved.map { it.videoId }).containsExactly("a0")
     }
 
     @Test
-    fun `the wait keeps at least fifteen songs instead of emptying the page`() {
+    fun `the wait never relaxes to fill fifteen songs`() {
         val candidates = (0 until 20).map { track("a$it", artist = "Repeat") }
         val approved = approve(candidates, state = state(artistGapSongs = 3))
-        assertThat(approved).hasSize(MusicAutoQueuePolicy.MIN_RADIO_KEEP)
+        assertThat(approved.map { it.videoId }).containsExactly("a0")
+    }
+
+    @Test
+    fun `an artist comes back once enough other songs separate it`() {
+        val candidates =
+            listOf(
+                track("a0", artist = "A"),
+                track("b0", artist = "B"),
+                track("a1", artist = "A"),
+                track("c0", artist = "C"),
+                track("d0", artist = "D"),
+                track("a2", artist = "A"),
+            )
+        val approved = approve(candidates, state = state(artistGapSongs = 2))
+        assertThat(approved.map { it.videoId }).containsExactly("a0", "b0", "c0", "d0", "a2").inOrder()
+        assertNoArtistTooSoon(approved, 2)
+    }
+
+    @Test
+    fun `artist wait ten drops the screenshot repeats instead of keeping a quota`() {
+        val queue = listOf(track("current", artist = "Los Yonic's", title = "Frente A Frente"))
+        val candidates =
+            listOf(
+                track("partido", artist = "Chuy Lizárraga"),
+                track("actos", artist = "Conjunto Primavera"),
+                track("cartas", artist = "Los Caminantes"),
+                track("tatuajes", artist = "Joan Sebastian"),
+                track("quemala", artist = "Los Bukis"),
+                track("yyo", artist = "Los Bukis"),
+                track("peor", artist = "Marco Antonio Solís"),
+                track("amor", artist = "Bronco"),
+                track("corazon", artist = "Los Temerarios"),
+                track("oiga", artist = "Joan Sebastian"),
+                track("lobo", artist = "Joan Sebastian"),
+                track("f1", artist = "Otro 1"),
+                track("f2", artist = "Otro 2"),
+                track("f3", artist = "Otro 3"),
+                track("f4", artist = "Otro 4"),
+                track("f5", artist = "Otro 5"),
+                track("f6", artist = "Otro 6"),
+                track("f7", artist = "Otro 7"),
+                track("f8", artist = "Otro 8"),
+            )
+        val approved = approve(candidates, queue = queue, state = state(artistGapSongs = 10))
+        val ids = approved.map { it.videoId }
+        assertThat(ids).containsAtLeast("tatuajes", "quemala", "f8").inOrder()
+        assertThat(ids).doesNotContain("yyo")
+        assertThat(ids).doesNotContain("oiga")
+        assertThat(ids).doesNotContain("lobo")
+        assertThat(approved.size).isLessThan(candidates.size)
+        assertNoArtistTooSoon(queue + approved, 10)
     }
 
     @Test
