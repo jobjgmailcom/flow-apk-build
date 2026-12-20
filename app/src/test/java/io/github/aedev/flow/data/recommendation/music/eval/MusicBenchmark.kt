@@ -69,8 +69,14 @@ internal object MusicBenchmark {
         for (day in 0 until TRAINING_DAYS) {
             for (listen in 0 until LISTENS_PER_DAY) {
                 val artistIdx = tick % COMFORT_ARTISTS
-                // The first two tracks of artist 0 are the "on repeat" favorites.
-                val trackIdx = if (artistIdx == 0) tick % 2 else tick % TRACKS_PER_COMFORT_ARTIST
+                // The first two tracks of artist 0 are the "on repeat" favorites: alternate
+                // each visit to the artist (every tick where tick % 4 == 0 is a visit).
+                val trackIdx =
+                    if (artistIdx == 0) {
+                        (tick / COMFORT_ARTISTS) % 2
+                    } else {
+                        tick % TRACKS_PER_COMFORT_ARTIST
+                    }
                 val artistKey = "UCcomf$artistIdx"
                 val trackId = comfortTrackId(artistIdx, trackIdx)
                 val ts = start + day * dayMs + listen * 600_000L
