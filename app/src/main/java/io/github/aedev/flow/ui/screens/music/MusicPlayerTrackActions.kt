@@ -103,10 +103,10 @@ internal class MusicPlayerTrackActions(
     }
 
     /**
-     * Swipe-left on a queue row: blocks the row's artist for good and clears every
-     * queued and suggested song of theirs. Returns the display name for the message.
+     * Blocks a queued or suggested song's artist for good and clears every queued
+     * and suggested song of theirs. Returns the display name for the message.
      */
-    fun blockArtistFromQueue(track: MusicTrack): String {
+    fun blockArtist(track: MusicTrack): String {
         val primary = track.artists.firstOrNull()
         val artistId = primary?.id ?: track.channelId.takeIf { it.isNotBlank() }
         val artistName = (primary?.name ?: track.artist).trim()
@@ -122,10 +122,10 @@ internal class MusicPlayerTrackActions(
     }
 
     /**
-     * Swipe-right on a queue row: blocks the song for good and clears it from the
-     * queue and the station. Returns the title for the message.
+     * Blocks a queued or suggested song for good and clears it from the queue and
+     * the station. Returns the title for the message.
      */
-    fun blockTrackFromQueue(track: MusicTrack): String {
+    fun blockTrack(track: MusicTrack): String {
         val matches = { candidate: MusicTrack -> candidate.videoId == track.videoId }
         scope.launch(PerformanceDispatcher.diskIO) {
             musicBrain.blockTrack(track)

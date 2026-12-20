@@ -35,6 +35,7 @@ internal fun LazyListScope.queueRadioSection(
     isRadioLoading: Boolean,
     endlessRadioEnabled: Boolean,
     downloadedTrackIds: Set<String>,
+    swipes: QueueSwipes,
     actions: QueueActions,
     picked: Set<String>?,
     onToggle: (String) -> Unit,
@@ -88,15 +89,17 @@ internal fun LazyListScope.queueRadioSection(
                 isDragging = false,
                 swipeEnabled = !selecting,
                 isDownloaded = downloadedTrackIds.contains(track.videoId),
-                leftSwipe = QueueRowSwipe.PLAY_NEXT,
-                rightSwipe = QueueRowSwipe.ADD_TO_QUEUE,
+                leftSwipe = swipes.left.radioSwipe,
+                rightSwipe = swipes.right.radioSwipe,
                 rowKey = key,
                 onClick = { if (selecting) onToggle(key) else actions.onRadioTrackClick(track) },
                 onSwipe = { swipe ->
-                    if (swipe == QueueRowSwipe.PLAY_NEXT) {
-                        actions.onPlayNextRadio(track)
-                    } else {
-                        actions.onAddRadioToQueue(track)
+                    when (swipe) {
+                        QueueRowSwipe.PLAY_NEXT -> actions.onPlayNextRadio(track)
+                        QueueRowSwipe.ADD_TO_QUEUE, QueueRowSwipe.MOVE_TO_END -> actions.onAddRadioToQueue(track)
+                        QueueRowSwipe.REMOVE -> actions.onRemoveRadioTracks(listOf(track))
+                        QueueRowSwipe.BLOCK_ARTIST -> actions.onBlockArtistFromRadio(track)
+                        QueueRowSwipe.BLOCK_TRACK -> actions.onBlockTrackFromRadio(track)
                     }
                 },
                 onMenu = if (selecting) null else ({ onMenu(track) }),

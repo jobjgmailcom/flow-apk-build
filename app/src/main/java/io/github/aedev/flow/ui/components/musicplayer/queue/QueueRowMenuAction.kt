@@ -8,17 +8,25 @@ internal enum class QueueRowMenuAction {
     MOVE_DOWN,
     MOVE_TO_END,
     REMOVE,
+    BLOCK_ARTIST,
+    BLOCK_TRACK,
     SELECT,
 }
 
-/** A radio suggestion can only join the queue or be picked; a queued row moves within it or leaves it. */
+/** A radio suggestion can join the queue, be blocked or be picked; a queued row moves within it or leaves it. */
 internal fun queueRowMenuActions(
     isRadioItem: Boolean,
     index: Int,
     lastIndex: Int,
 ): List<QueueRowMenuAction> =
     if (isRadioItem) {
-        listOf(QueueRowMenuAction.PLAY_NEXT, QueueRowMenuAction.ADD_TO_QUEUE, QueueRowMenuAction.SELECT)
+        listOf(
+            QueueRowMenuAction.PLAY_NEXT,
+            QueueRowMenuAction.ADD_TO_QUEUE,
+            QueueRowMenuAction.BLOCK_ARTIST,
+            QueueRowMenuAction.BLOCK_TRACK,
+            QueueRowMenuAction.SELECT,
+        )
     } else {
         buildList {
             add(QueueRowMenuAction.PLAY_NEXT)

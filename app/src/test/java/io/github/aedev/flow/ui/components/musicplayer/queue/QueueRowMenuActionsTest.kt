@@ -5,10 +5,15 @@ import org.junit.Test
 
 class QueueRowMenuActionsTest {
     @Test
-    fun `a radio row can only join the queue or be picked`() {
+    fun `a radio row can join the queue, be blocked or be picked`() {
         assertThat(queueRowMenuActions(isRadioItem = true, index = -1, lastIndex = 5))
-            .containsExactly(QueueRowMenuAction.PLAY_NEXT, QueueRowMenuAction.ADD_TO_QUEUE, QueueRowMenuAction.SELECT)
-            .inOrder()
+            .containsExactly(
+                QueueRowMenuAction.PLAY_NEXT,
+                QueueRowMenuAction.ADD_TO_QUEUE,
+                QueueRowMenuAction.BLOCK_ARTIST,
+                QueueRowMenuAction.BLOCK_TRACK,
+                QueueRowMenuAction.SELECT,
+            ).inOrder()
     }
 
     @Test

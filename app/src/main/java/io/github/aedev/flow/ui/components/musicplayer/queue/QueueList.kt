@@ -76,6 +76,8 @@ internal class QueueActions(
     val onRemoveFromQueue: (Int) -> Unit,
     val onBlockArtistFromQueue: (Int) -> Unit,
     val onBlockTrackFromQueue: (Int) -> Unit,
+    val onBlockArtistFromRadio: (MusicTrack) -> Unit,
+    val onBlockTrackFromRadio: (MusicTrack) -> Unit,
     val onRadioTrackClick: (MusicTrack) -> Unit,
     val onPlayNextRadio: (MusicTrack) -> Unit,
     val onAddRadioToQueue: (MusicTrack) -> Unit,
@@ -204,6 +206,14 @@ internal fun QueueList(
                 actions.onRemoveFromQueue(index)
             }
 
+            QueueRowMenuAction.BLOCK_ARTIST -> {
+                if (target.isRadioItem) actions.onBlockArtistFromRadio(target.track) else actions.onBlockArtistFromQueue(index)
+            }
+
+            QueueRowMenuAction.BLOCK_TRACK -> {
+                if (target.isRadioItem) actions.onBlockTrackFromRadio(target.track) else actions.onBlockTrackFromQueue(index)
+            }
+
             QueueRowMenuAction.SELECT -> {
                 selection.start(if (target.isRadioItem) radioKey(target.track) else localKeys.getOrNull(index))
             }
@@ -309,6 +319,7 @@ internal fun QueueList(
                     isRadioLoading = isRadioLoading,
                     endlessRadioEnabled = endlessRadioEnabled,
                     downloadedTrackIds = downloadedTrackIds,
+                    swipes = swipes,
                     actions = actions,
                     picked = selection.keys,
                     onToggle = selection::toggle,

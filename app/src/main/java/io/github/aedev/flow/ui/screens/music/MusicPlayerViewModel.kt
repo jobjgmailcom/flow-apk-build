@@ -468,14 +468,20 @@ class MusicPlayerViewModel
         /** Swipe-left on a queue row; returns the blocked artist's name for the message. */
         fun blockArtistFromQueue(index: Int): String? {
             val track = _uiState.value.queue.getOrNull(index) ?: return null
-            return trackActions.blockArtistFromQueue(track)
+            return trackActions.blockArtist(track)
         }
 
         /** Swipe-right on a queue row; returns the blocked song's title for the message. */
         fun blockTrackFromQueue(index: Int): String? {
             val track = _uiState.value.queue.getOrNull(index) ?: return null
-            return trackActions.blockTrackFromQueue(track)
+            return trackActions.blockTrack(track)
         }
+
+        /** Swipe or menu block on a radio suggestion; returns the blocked artist's name for the message. */
+        fun blockArtistFromRadio(track: MusicTrack): String = trackActions.blockArtist(track)
+
+        /** Swipe or menu block on a radio suggestion; returns the blocked song's title for the message. */
+        fun blockTrackFromRadio(track: MusicTrack): String = trackActions.blockTrack(track)
 
         fun moveQueueTrackToEnd(index: Int) {
             val lastIndex = _uiState.value.queue.size - 1

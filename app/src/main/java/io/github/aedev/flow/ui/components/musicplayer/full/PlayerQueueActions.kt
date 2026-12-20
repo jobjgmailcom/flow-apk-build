@@ -35,6 +35,12 @@ internal fun rememberPlayerQueueActions(
             onBlockTrackFromQueue = { index ->
                 viewModel.blockTrackFromQueue(index)?.let { title -> quickActions.announce(R.string.feedback_track_blocked, title) }
             },
+            onBlockArtistFromRadio = { track ->
+                viewModel.blockArtistFromRadio(track).let { name -> quickActions.announce(R.string.feedback_artist_blocked, name) }
+            },
+            onBlockTrackFromRadio = { track ->
+                viewModel.blockTrackFromRadio(track).let { title -> quickActions.announce(R.string.feedback_track_blocked, title) }
+            },
             onRadioTrackClick = { viewModel.playRadioTrack(it) },
             onPlayNextRadio = { viewModel.playNextFromRadio(it) },
             onAddRadioToQueue = { viewModel.addRadioTrackToQueue(it) },

@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
+import androidx.compose.material.icons.outlined.MusicOff
+import androidx.compose.material.icons.outlined.PersonOff
 import androidx.compose.material.icons.outlined.PlaylistRemove
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -52,7 +54,10 @@ internal fun QueueRowMenuSheet(
                         key = action.name,
                         icon = action.icon,
                         title = stringResource(action.labelRes),
-                        destructive = action == QueueRowMenuAction.REMOVE,
+                        destructive =
+                            action == QueueRowMenuAction.REMOVE ||
+                                action == QueueRowMenuAction.BLOCK_ARTIST ||
+                                action == QueueRowMenuAction.BLOCK_TRACK,
                     ) {
                         onAction(action)
                         sheet.close()
@@ -70,6 +75,8 @@ private val QueueRowMenuAction.icon: ImageVector
             QueueRowMenuAction.MOVE_UP -> Icons.Rounded.KeyboardArrowUp
             QueueRowMenuAction.MOVE_DOWN -> Icons.Rounded.KeyboardArrowDown
             QueueRowMenuAction.REMOVE -> Icons.Outlined.PlaylistRemove
+            QueueRowMenuAction.BLOCK_ARTIST -> Icons.Outlined.PersonOff
+            QueueRowMenuAction.BLOCK_TRACK -> Icons.Outlined.MusicOff
             QueueRowMenuAction.SELECT -> Icons.Rounded.Checklist
         }
 
@@ -82,5 +89,7 @@ private val QueueRowMenuAction.labelRes: Int
             QueueRowMenuAction.MOVE_DOWN -> R.string.move_down
             QueueRowMenuAction.MOVE_TO_END -> R.string.queue_move_to_end
             QueueRowMenuAction.REMOVE -> R.string.remove_from_queue
+            QueueRowMenuAction.BLOCK_ARTIST -> R.string.queue_block_artist
+            QueueRowMenuAction.BLOCK_TRACK -> R.string.queue_block_track
             QueueRowMenuAction.SELECT -> R.string.select_songs
         }

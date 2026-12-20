@@ -45,6 +45,10 @@ internal val QueueSwipeAction.rowSwipe: QueueRowSwipe
             QueueSwipeAction.BLOCK_TRACK -> QueueRowSwipe.BLOCK_TRACK
         }
 
+/** A radio suggestion appends to the queue where a queued row would move to the end. */
+internal val QueueSwipeAction.radioSwipe: QueueRowSwipe
+    get() = if (this == QueueSwipeAction.MOVE_TO_END) QueueRowSwipe.ADD_TO_QUEUE else rowSwipe
+
 internal val QueueRowSwipe.icon: ImageVector
     get() =
         when (this) {
